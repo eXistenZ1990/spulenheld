@@ -1,0 +1,68 @@
+{
+  "print": {
+    "ams": {
+      "ams": [
+        {
+          "id": "0",
+          "humidity": "5",
+          "temp": "0.0",
+          "tray": [
+            {
+              "id": "0",
+              "tray_type": "PLA",
+              "tray_color": "545454FF",
+              "remain": 100,
+              "tray_weight": "1000",
+              "tray_diameter": "1.75",
+              "tray_info_idx": "GFA00",
+              "nozzle_temp_min": "190",
+              "nozzle_temp_max": "230",
+              "tray_uuid": "11111111111111111111111111111111",
+              "tag_uid": "1111111111111111"
+            },
+            {
+              "id": "1",
+              "tray_type": "PETG",
+              "tray_color": "161616FF",
+              "remain": 100,
+              "tray_weight": "0",
+              "tray_diameter": "0.00",
+              "tray_info_idx": "GFG60",
+              "nozzle_temp_min": "220",
+              "nozzle_temp_max": "270",
+              "tray_uuid": "00000000000000000000000000000000",
+              "tag_uid": "0000000000000000"
+            },
+            {
+              "id": "2",
+              "tray_type": "PLA",
+              "tray_color": "FFFFFFFF",
+              "remain": 100,
+              "tray_weight": "0",
+              "tray_diameter": "0.00",
+              "tray_info_idx": "GFL95",
+              "nozzle_temp_min": "190",
+              "nozzle_temp_max": "240",
+              "tray_uuid": "00000000000000000000000000000000",
+              "tag_uid": "0000000000000000"
+            },
+            {
+              "id": "3",
+              "tray_type": "PLA",
+              "tray_color": "A3D8E1FF",
+              "remain": 100,
+              "tray_weight": "1000",
+              "tray_diameter": "1.75",
+              "tray_info_idx": "GFA01",
+              "nozzle_temp_min": "190",
+              "nozzle_temp_max": "230",
+              "tray_uuid": "44444444444444444444444444444444",
+              "tag_uid": "4444444444444444"
+            }
+          ]
+        }
+      ],
+      "tray_now": "255"
+    }
+  }
+}

@@ -1,0 +1,56 @@
+services:
+  spulenheld:
+    build: .
+    image: ${COMPOSE_PROJECT_NAME}-app:local
+    ports:
+      - "${BIND_ADDRESS:-0.0.0.0}:${PORT:-8080}:8080"
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////data/spulenheld.db}
+      COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      BACKUP_HOURS: ${BACKUP_HOURS:-24}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      DISCOVERY: ${DISCOVERY:-0}
+      SECRET_KEY: ${SECRET_KEY:-}
+    volumes:
+      - data:/data
+    restart: unless-stopped
+  certs:
+    profiles: [demo]
+    pull_policy: never
+    image: ${COMPOSE_PROJECT_NAME}-app:local
+    depends_on:
+      spulenheld: {condition: service_healthy}
+    user: "0"
+    volumes:
+      - ./simulator:/demo:ro
+      - certificates:/certs
+    command: python /demo/init.py
+  broker:
+    profiles: [demo]
+    image: eclipse-mosquitto:2
+    depends_on:
+      certs: {condition: service_completed_successfully}
+    volumes:
+      - ./simulator:/demo:ro
+      - certificates:/certs:ro
+    entrypoint: ["/bin/sh", "-ec", "mosquitto_passwd -b -c /tmp/passwd bblp demo-only && chown mosquitto /tmp/passwd && exec mosquitto -c /demo/mosquitto.conf"]
+  simulator:
+    profiles: [demo]
+    pull_policy: never
+    image: ${COMPOSE_PROJECT_NAME}-app:local
+    depends_on: [broker]
+    environment:
+      PYTHONPATH: /app
+      SECRET_KEY: ${SECRET_KEY:-}
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////data/spulenheld.db}
+    volumes:
+      - ./simulator:/demo:ro
+      - certificates:/certs:ro
+      - data:/data
+    command: python /demo/demo.py
+volumes:
+  certificates:
+  data:
+
+

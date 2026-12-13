@@ -1,0 +1,230 @@
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  api,
+  fields,
+  lookup,
+  numeric,
+  t,
+  title,
+  type Inventory,
+  type Row,
+  type Section,
+} from "./data";
+import { Button } from "./ui/button";
+
+const refs: Record<string, Section> = {
+  brand_id: "brands",
+  parent_id: "locations",
+  location_id: "locations",
+  product_id: "products",
+};
+const required =
+  "name brand_id product_id initial remaining tare material density diameter colors status".split(
+    " ",
+  );
+const nullable =
+  "tray_info_idx tray_uuid tag_uid nfc_id purchased opened dried".split(" ");
+const choices: Record<string, string[]> = {
+  status: ["new", "active", "empty", "archived"],
+  diameter: ["1.75", "2.85"],
+};
+export function Editor({
+  data,
+  k,
+  row,
+  copy,
+}: {
+  data: Inventory;
+  k: Section;
+  row?: Row;
+  copy: boolean;
+}) {
+  const nav = useNavigate(),
+    client = useQueryClient();
+  const edit = row && !copy;
+  const [v, set] = useState<Row>({
+    initial: 1000,
+    remaining: 1000,
+    tare: 0,
+    status: "new",
+    density: 1.24,
+    minimum: 0,
+    diameter: 1.75,
+    colors: "#00796b",
+    ...row,
+    ...(copy
+      ? {
+          tray_uuid: null,
+          nfc_id: null,
+          tag_uid: null,
+          opened: null,
+          dried: null,
+          remaining: row?.initial ?? 1000,
+          status: "new",
+        }
+      : {}),
+  });
+  const [gross, weigh] = useState("");
+  const invalid = gross !== "" && Number(gross) < Number(v.tare);
+  const keys = fields[k].split(" ");
+  const mutation = useMutation({
+    mutationFn: () => {
+      const body: Row = {};
+      for (const key of keys) {
+        const value = String(v[key] ?? "").trim();
+        body[key] =
+          key === "colors"
+            ? value.split(",").map((s) => s.trim())
+            : numeric.includes(key)
+              ? value === ""
+                ? null
+                : Number(value)
+              : nullable.includes(key) && !value
+                ? null
+                : value;
+      }
+      return api(edit ? k + "/" + row.id : k, edit ? "PUT" : "POST", body);
+    },
+    onSuccess: async (result) => {
+      await client.invalidateQueries({ queryKey: ["inventory"] });
+      nav("/" + k + "/" + result.id);
+    },
+  });
+
+  function change(key: string, value: string) {
+    const update: Row = { [key]: value };
+    if (key === "product_id" && !edit) {
+      const product = lookup(data, "products", value);
+      update.tare =
+        lookup(data, "brands", product?.brand_id ?? null)?.tare ?? 0;
+      update.price = product?.price ?? null;
+    }
+    if (
+      key === "initial" &&
+      Number(v.remaining) === Number(v.initial) &&
+      !gross
+    )
+      update.remaining = value;
+    if (key === "remaining") weigh("");
+    if (gross && update.tare != null)
+      update.remaining = Math.max(0, +gross - Number(update.tare));
+    set({ ...v, ...update });
+  }
+  function field(key: string) {
+    const ref = refs[key];
+    const common = {
+      value: String(v[key] ?? ""),
+      required: required.includes(key),
+      onChange: (e: { target: { value: string } }) =>
+        change(key, e.target.value),
+    };
+    return (
+      <label key={key}>
+        {t(key)}
+        {common.required ? " *" : ""}
+        {ref ? (
+          <select {...common}>
+            <option value="">—</option>
+            {data[ref]
+              .filter((r) => key !== "parent_id" || r.id !== row?.id)
+              .map((r) => (
+                <option key={String(r.id)} value={Number(r.id)}>
+                  {title(data, ref, r)}
+                </option>
+              ))}
+          </select>
+        ) : choices[key] ? (
+          <select {...common}>
+            {choices[key].map((c) => (
+              <option key={c} value={c}>
+                {t(c)}
+              </option>
+            ))}
+          </select>
+        ) : key === "notes" || key === "description" ? (
+          <textarea {...common} />
+        ) : key === "colors" ? (
+          <div className="flex gap-2">
+            <input
+              aria-label={t("color_name")}
+              type="color"
+              value={common.value.split(",")[0]}
+              onChange={common.onChange}
+            />
+            <input
+              aria-label={t("colors")}
+              {...common}
+              pattern="#[a-fA-F0-9]{6}(, *#[a-fA-F0-9]{6})*"
+            />
+          </div>
+        ) : (
+          <input
+            {...common}
+            type={
+              key === "shop"
+                ? "url"
+                : numeric.includes(key)
+                  ? "number"
+                  : nullable.includes(key) && !key.includes("_")
+                    ? "date"
+                    : "text"
+            }
+            step={/(minimum|min|max|temp)$/.test(key) ? 1 : "any"}
+            min={["initial", "density"].includes(key) ? 0.001 : 0}
+          />
+        )}
+      </label>
+    );
+  }
+  const cutoff = k === "spools" ? 6 : k === "products" ? 8 : keys.length;
+  return (
+    <form
+      className="panel editor"
+      onSubmit={(e) => {
+        e.preventDefault();
+        mutation.mutate();
+      }}
+    >
+      <div className="pair">
+        {keys.slice(0, cutoff).map(field)}
+        {k === "spools" && (
+          <label>
+            {t("gross")}
+            <input
+              type="number"
+              step="any"
+              min="0"
+              value={gross}
+              onChange={(e) => {
+                weigh(e.target.value);
+                if (e.target.value)
+                  set({
+                    ...v,
+                    remaining: Math.max(0, +e.target.value - Number(v.tare)),
+                  });
+              }}
+            />
+            {invalid && <span role="alert">{t("invalid")}</span>}
+          </label>
+        )}
+      </div>
+      {keys.length > cutoff && (
+        <details>
+          <summary>{t("more")}</summary>
+          <div className="pair">{keys.slice(cutoff).map(field)}</div>
+        </details>
+      )}
+      {mutation.error && <p role="alert">{mutation.error.message}</p>}
+      <div className="flex gap-2">
+        <Button disabled={invalid || mutation.isPending}>{t("save")}</Button>
+        <Button variant="secondary" asChild>
+          <Link to={edit ? "/" + k + "/" + row.id : "/" + k}>
+            {t("cancel")}
+          </Link>
+        </Button>
+      </div>
+    </form>
+  );
+}

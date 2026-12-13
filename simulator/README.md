@@ -1,0 +1,28 @@
+# Spulenheld – Testdrucker
+
+Im Projektordner in einer eigenen PowerShell starten. Ein eigener Compose-Projektname trennt Volumes und Netzwerk vom normalen Bestand. Bei externem PostgreSQL für die Demo ausdrücklich SQLite verwenden.
+
+```powershell
+$env:PORT=18082
+$env:BIND_ADDRESS="127.0.0.1"
+$env:DATABASE_URL="sqlite:////data/spulenheld.db"
+docker compose -p spulenheld-demo --profile demo up -d --build
+```
+
+Warten, bis der Simulator läuft. Dann [Demo](http://127.0.0.1:18082) öffnen und ein Admin-Konto erstellen. Die Daten werden nur in einer frischen Datenbank ohne Benutzer, Marken und Drucker angelegt. Unter Drucker erscheint ein P1S mit vier Plätzen und einem externen Halter. Mosquitto läuft nur im Compose-Netz auf TLS-Port 8883. Der Testzugang ist öffentlich bekannt und ausschließlich für die Demo bestimmt.
+
+- Platz 1 enthält eine bekannte RFID-Spule mit 62 Prozent Restmenge.
+- Platz 2 enthält eine Fremdspule. Platz auswählen, dann S-0002 anklicken.
+- Platz 3 und 4 sind frei.
+
+```powershell
+docker compose -p spulenheld-demo --profile demo exec simulator python /demo/demo.py 2 empty
+docker compose -p spulenheld-demo --profile demo exec simulator python /demo/demo.py 3 rfid
+docker compose -p spulenheld-demo --profile demo exec simulator python /demo/demo.py 4 new
+docker compose -p spulenheld-demo --profile demo exec simulator python /demo/demo.py 2 foreign
+docker compose -p spulenheld-demo --profile demo down
+```
+
+Die Nummer reicht von 1 bis 4. Die Modi sind empty, foreign, rfid (bekannte Kennung) und new (zweite Kennung). Der Simulator sendet bei jeder Änderung sowie auf pushall. Wird der Simulatorcontainer neu erstellt, startet er wieder mit der ursprünglichen Belegung. Das Datenvolume bleibt erhalten. Für einen frischen Browser-Test ein neues Demo-Projekt verwenden.
+
+Für den Playwright-Test vor der ersten Anmeldung im Ordner frontend TEST_URL auf http://127.0.0.1:18082 und DEMO_PROJECT auf den gleichen Compose-Projektnamen setzen. Anschließend `npx playwright test printers.spec.ts` ausführen. Der Test beansprucht das erste Konto mit einem zufälligen Passwort.

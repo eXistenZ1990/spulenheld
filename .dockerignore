@@ -1,0 +1,14 @@
+**/.venv
+**/node_modules
+**/dist
+**/.*_cache
+**/__pycache__
+**/*.db*
+.git
+.env
+**/test-results
+
+backend/data/
+*.shb
+
+android/

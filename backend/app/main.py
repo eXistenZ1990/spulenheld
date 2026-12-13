@@ -1,0 +1,245 @@
+import hashlib
+import json
+import threading
+from contextlib import asynccontextmanager
+from math import pi
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
+
+from . import backups, overview, printers, reports, transfer
+from . import models as m
+from . import schemas as s
+from .auth import DB, Editor, Viewer, router
+from .transport import lifespan
+
+
+@asynccontextmanager
+async def startup(app):
+    stop = threading.Event()
+    async with lifespan(app):
+        if backups.interval():
+            threading.Thread(
+                target=backups.scheduled, args=(stop,), daemon=True
+            ).start()
+        try:
+            yield
+        finally:
+            stop.set()
+
+
+app = FastAPI(lifespan=startup, title="Spulenheld", version="1.0")
+
+
+@app.exception_handler(IntegrityError)
+async def conflict(request, exc):
+    return JSONResponse({"detail": "conflict"}, 409)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid(request, exc):
+    return JSONResponse({"fields": [e["loc"][-1] for e in exc.errors()]}, 422)
+
+
+@app.middleware("http")
+async def headers(request: Request, call_next):
+    if (
+        request.method not in ("GET", "HEAD")
+        and request.headers.get("sec-fetch-site") == "cross-site"
+    ):
+        return JSONResponse({"detail": "cross-site"}, 403)
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    if request.url.path.startswith("/api"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/api/health")
+def health(db: DB):
+    db.execute(text("SELECT 1"))
+    return {"status": "ok"}
+
+
+def record(db, spool, user, kind, operation=None):
+    db.add(
+        m.Event(
+            spool_id=spool.id,
+            user_id=user.id,
+            kind=kind,
+            source="mobile" if operation else "manual",
+            data={
+                **({"operation": operation} if operation else {}),
+                "location_id": spool.location_id,
+                "remaining": spool.remaining,
+                "slot_id": spool.slot_id,
+                "status": spool.status,
+            },
+        )
+    )
+
+
+def present(row, db):
+    if not isinstance(row, m.Spool):
+        return row
+    p = db.get(m.Product, row.product_id)
+    length = row.remaining / (pi * (p.diameter / 2) ** 2 * p.density)
+    return {
+        **s.Spool.model_validate(row, from_attributes=True).model_dump(),
+        "id": row.id,
+        "slot_id": row.slot_id,
+        "meters": round(length, 2),
+        "percent": round(100 * row.remaining / row.initial, 1),
+        "number": f"S-{row.id:04}",
+    }
+
+
+def register(model, schema, output):
+    path = "/" + model.__tablename__
+
+    def find(db, item_id):
+        row = db.get(model, item_id)
+        if row is None:
+            raise HTTPException(404)
+        return row
+
+    def save(db, row, body, user, operation=None):
+        new = row.id is None
+        if isinstance(row, m.Location):
+            parent = body.parent_id
+            seen = {row.id}
+            while parent is not None:
+                if parent in seen:
+                    raise HTTPException(409)
+                seen.add(parent)
+                parent = find(db, parent).parent_id
+        changes = []
+        if isinstance(row, m.Spool) and not new:
+            if row.slot_id and (
+                body.location_id
+                or body.tray_uuid != row.tray_uuid
+                or body.product_id != row.product_id
+            ):
+                raise HTTPException(409)
+            if body.location_id:
+                row.removed = False
+            if row.location_id != body.location_id:
+                changes.append("moved")
+            if row.remaining != body.remaining:
+                changes.append("weighed")
+            if row.dried != body.dried:
+                changes.append("dried")
+        for key, value in body.model_dump().items():
+            setattr(row, key, value)
+        db.add(row)
+        db.flush()
+        if isinstance(row, m.Spool):
+            for kind in changes or ["created" if new else "updated"]:
+                record(db, row, user, kind, operation)
+        db.commit()
+        reports.changed()
+        return present(row, db)
+
+    if model is m.Spool:
+
+        @router.post("/mobile/sync", response_model=s.Receipt)
+        def sync(body: s.MobileEdit, db: DB, user: Editor):
+            with reports.lock:
+                previous = db.scalar(
+                    select(m.Event.spool_id).where(
+                        m.Event.user_id == user.id,
+                        m.Event.source == "mobile",
+                        m.Event.data["operation"].as_string() == body.operation,
+                    )
+                )
+                if previous:
+                    return {"id": previous}
+                row = find(db, body.spool_id) if body.spool_id else m.Spool()
+                save(db, row, body.spool, user, body.operation)
+                return {"id": row.id}
+
+    @router.get(path, response_model=list[output], tags=[path])  # type: ignore[valid-type]
+    def listing(db: DB, user: Viewer):
+        return [
+            present(row, db)
+            for row in db.scalars(select(model).order_by(model.id.desc()))
+        ]
+
+    @router.get(path + "/{item_id}", response_model=output, tags=[path])
+    def detail(item_id: int, db: DB, user: Viewer):
+        return present(find(db, item_id), db)
+
+    @router.post(path, status_code=201, response_model=output, tags=[path])
+    def create(body: schema, db: DB, user: Editor):  # type: ignore[valid-type]
+        return save(db, model(), body, user)
+
+    @router.put(path + "/{item_id}", response_model=output, tags=[path])
+    def update(item_id: int, body: schema, db: DB, user: Editor):  # type: ignore[valid-type]
+        with reports.lock:
+            return save(db, find(db, item_id), body, user)
+
+    @router.delete(path + "/{item_id}", status_code=204, tags=[path])
+    def delete(item_id: int, db: DB, user: Editor):
+        with reports.lock:
+            row = find(db, item_id)
+            if isinstance(row, m.Spool):
+                if row.slot_id:
+                    raise HTTPException(409)
+                record(db, row, user, "deleted")
+            db.delete(row)
+            db.commit()
+            reports.changed()
+
+
+register(m.Brand, s.Brand, s.BrandOut)
+register(m.Location, s.Location, s.LocationOut)
+register(m.Product, s.Product, s.ProductOut)
+register(m.Spool, s.Spool, s.SpoolOut)
+
+
+@router.get("/spools/{item_id}/events")
+def events(item_id: int, user: Viewer, db: DB):
+    return list(
+        db.scalars(
+            select(m.Event).filter_by(spool_id=item_id).order_by(m.Event.id.desc())
+        )
+    )
+
+
+for module in (overview, transfer, backups):
+    app.include_router(module.router, prefix="/api/v1")
+app.include_router(printers.router, prefix="/api/v1")
+app.include_router(router, prefix="/api/v1")
+static = Path("static")
+if static.is_dir():
+    app.mount("/assets", StaticFiles(directory=static / "assets"))
+
+    @app.get("/sw.js", include_in_schema=False)
+    def worker():
+        assets = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"] + [
+            "/assets/" + p.name for p in (static / "assets").iterdir()
+        ]
+        code = (
+            (static / "sw.js")
+            .read_text(encoding="utf-8")
+            .replace("__ASSETS__", json.dumps(assets))
+        )
+        return Response(
+            code.replace("__BUILD__", hashlib.sha256(code.encode()).hexdigest()[:16]),
+            media_type="text/javascript",
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def index(path: str):
+        if path in ("manifest.webmanifest", "icon-192.png", "icon-512.png"):
+            return FileResponse(static / path)
+        if path.startswith("api/"):
+            raise HTTPException(404)
+        return FileResponse(static / "index.html")

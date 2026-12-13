@@ -1,0 +1,13 @@
+**/.venv/
+**/__pycache__/
+**/.*_cache/
+*.db*
+.env
+node_modules/
+dist/
+test-results/
+playwright-report/
+*.pyc
+
+backend/data/
+*.shb

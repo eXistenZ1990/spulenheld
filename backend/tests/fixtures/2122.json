@@ -1,0 +1,116 @@
+{
+  "print": {
+    "ams": {
+      "ams": [
+        {
+          "id": "0",
+          "humidity": "3",
+          "temp": "26.9",
+          "tray": [
+            {
+              "id": "0"
+            },
+            {
+              "id": "1"
+            },
+            {
+              "id": "2"
+            },
+            {
+              "id": "3"
+            }
+          ]
+        },
+        {
+          "id": "1",
+          "humidity": "2",
+          "temp": "26.5",
+          "tray": [
+            {
+              "id": "0"
+            },
+            {
+              "id": "1",
+              "tray_type": "PLA",
+              "tray_color": "000000FF",
+              "remain": 16,
+              "tray_weight": "1000",
+              "tray_diameter": "1.75",
+              "tray_info_idx": "GFA00",
+              "nozzle_temp_min": "190",
+              "nozzle_temp_max": "230",
+              "tray_uuid": "22222222222222222222222222222222",
+              "tag_uid": "2222222222222222"
+            },
+            {
+              "id": "2",
+              "tray_type": "PLA",
+              "tray_color": "FFFFFFFF",
+              "remain": 12,
+              "tray_weight": "1000",
+              "tray_diameter": "1.75",
+              "tray_info_idx": "GFA00",
+              "nozzle_temp_min": "190",
+              "nozzle_temp_max": "230",
+              "tray_uuid": "33333333333333333333333333333333",
+              "tag_uid": "3333333333333333"
+            },
+            {
+              "id": "3",
+              "tray_type": "PLA",
+              "tray_color": "161616FF",
+              "remain": -1,
+              "tray_weight": "0",
+              "tray_diameter": "1.75",
+              "tray_info_idx": "GFA00",
+              "nozzle_temp_min": "190",
+              "nozzle_temp_max": "240",
+              "tray_uuid": "00000000000000000000000000000000",
+              "tag_uid": "0000000000000000"
+            }
+          ]
+        },
+        {
+          "id": "2",
+          "humidity": "2",
+          "temp": "26.6",
+          "tray": [
+            {
+              "id": "0"
+            },
+            {
+              "id": "1",
+              "tray_type": "PLA",
+              "tray_color": "2850E0FF",
+              "remain": -1,
+              "tray_weight": "0",
+              "tray_diameter": "1.75",
+              "tray_info_idx": "GFA00",
+              "nozzle_temp_min": "190",
+              "nozzle_temp_max": "240",
+              "tray_uuid": "00000000000000000000000000000000",
+              "tag_uid": "0000000000000000"
+            },
+            {
+              "id": "2",
+              "tray_type": "PETG",
+              "tray_color": "FF671FFF",
+              "remain": 90,
+              "tray_weight": "1000",
+              "tray_diameter": "1.75",
+              "tray_info_idx": "GFG00",
+              "nozzle_temp_min": "220",
+              "nozzle_temp_max": "270",
+              "tray_uuid": "33333333333333333333333333333333",
+              "tag_uid": "3333333333333333"
+            },
+            {
+              "id": "3"
+            }
+          ]
+        }
+      ],
+      "tray_now": "255"
+    }
+  }
+}

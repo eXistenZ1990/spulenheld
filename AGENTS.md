@@ -1,0 +1,10 @@
+# Spulenheld
+Use English for code, comments and commits. Localize UI strings in German (default) and English.
+Keep docs/ARCHITECTURE.md and docs/DECISIONS.md current. Add Alembic revisions for schema changes.
+Backend (backend/, Python 3.12): python -m pip install -r dev.txt, ruff check ., ruff format --check ., mypy app, python -m pytest.
+Frontend (frontend/, Node 24): npm ci, npm run lint, npm test, npm run build, npx playwright test.
+Run docker compose up -d --build --wait at the root after each milestone.
+
+Use isolated Compose projects for browser tests. The inventory test uses a fresh deployment on 18081. Run the printer test on a separate fresh demo as described in simulator/README.md. Never seed the user's installation. Do not log codes or send printer control commands.
+
+For e2e/comfort.spec.ts use a fresh, disposable Compose project on port 18083 with TEST_URL=http://127.0.0.1:18083 and COMFORT_TEST=1. Install pdftoppm (Poppler) on the test host. The test restores its own backup. Never run this test against user data.
