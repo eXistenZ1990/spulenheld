@@ -100,6 +100,8 @@ Unter **Daten & Sicherung → QR-Etiketten** oder in den Details Spulen und Lage
 
 Mit **NFC lesen** erkennt die App auch eigene NFC-Sticker und den Chip einer Bambu-Spule. Eine Bambu-Spule muss dafür einmal im AMS gelegen haben, damit Spulenheld ihre Chip-Nummer kennt.
 
+Beim Anlegen einer Spule in der App öffnet **Etikett scannen** die Kamera. Ist der Barcode (EAN) des Herstellers bekannt, wählt die App das Filament sofort aus. Sonst liest sie den Etikettentext und schlägt passende Filamente nach Marke, Material und Farbe vor. Wählst du bei einem unbekannten Barcode ein Filament aus, merkt sich Spulenheld den Code für das nächste Mal. Barcodes lassen sich auch im Web beim Filament unter **Weitere Angaben** eintragen.
+
 ## Warnungen und Benachrichtigungen
 
 ![Daten & Sicherung mit App-Kopplung, Sicherungen und Benachrichtigungen](handbuch/tools.png)

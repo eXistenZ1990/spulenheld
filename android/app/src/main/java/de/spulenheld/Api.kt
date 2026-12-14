@@ -16,7 +16,10 @@ data class Pairing(val version: Int, val url: String, val code: String)
 data class Code(val code: String)
 data class Access(val token: String, val username: String, val role: String)
 data class Brand(val id: Int, val name: String, val tare: Double)
-data class Product(val id: Int, val name: String, val brand_id: Int, val material: String, val variant: String, val colors: List<String>, val color_name: String, val density: Double, val diameter: Double, val price: Double?)
+
+// barcodes is null in snapshots cached by older app versions.
+data class Product(val id: Int, val name: String, val brand_id: Int, val material: String, val variant: String, val colors: List<String>, val color_name: String, val density: Double, val diameter: Double, val price: Double?, val barcodes: List<String>? = null)
+data class BarcodeIn(val code: String)
 data class Place(val id: Int, val name: String, val parent_id: Int?)
 data class Spool(
     val id: Int = 0,
@@ -135,6 +138,9 @@ interface Api {
 
     @POST("slots/{id}/assign")
     suspend fun assign(@Path("id") id: Int, @Body assignment: Assignment): Receipt
+
+    @POST("products/{id}/barcodes")
+    suspend fun addBarcode(@Path("id") id: Int, @Body code: BarcodeIn): Product
 }
 fun origin(value: String): String {
     val url = value.trim().trimEnd('/').toHttpUrl()

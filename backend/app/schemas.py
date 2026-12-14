@@ -8,6 +8,14 @@ Name = Annotated[
 ]
 Weight = Annotated[float, Field(ge=0, le=1e7)]
 Color = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+Barcode = Annotated[
+    str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{8,14}$")
+]
+
+
+def gtin(code: str) -> str:
+    """Compare codes as GTIN-14 so a UPC-A and its EAN-13 form are equal."""
+    return code.zfill(14)
 
 
 class Input(BaseModel):
@@ -50,11 +58,14 @@ class Product(Input):
     image_url: str = ""
     minimum: int = Field(default=0, ge=0, le=100000)
     shop: str = Field(default="", pattern=r"^(https?://[^\s]+)?$")
+    barcodes: list[Barcode] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
     def ranges(self):
         if self.diameter not in (1.75, 2.85):
             raise ValueError("diameter")
+        if len({gtin(code) for code in self.barcodes}) != len(self.barcodes):
+            raise ValueError("barcodes")
         for low, high in [
             (self.nozzle_min, self.nozzle_max),
             (self.bed_min, self.bed_max),
@@ -100,6 +111,10 @@ class LocationOut(Location):
 
 class ProductOut(Product):
     id: int
+
+
+class BarcodeIn(Input):
+    code: Barcode
 
 
 class SpoolOut(Spool):

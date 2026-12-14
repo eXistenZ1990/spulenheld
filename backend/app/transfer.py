@@ -82,7 +82,9 @@ def parse_csv(text):
             value = row.get(key)
             if value:
                 entry[key] = (
-                    value.split(",") if key == "colors" else value.removeprefix("'")
+                    value.split(",")
+                    if key in ("colors", "barcodes")
+                    else value.removeprefix("'")
                 )
         data[kind].append(entry)
     return data
@@ -174,6 +176,9 @@ def load(db, data, user):
         "location_id": "locations",
     }
     ids: dict[str, dict[int, int]] = {key: {} for key in types}
+    # Imported products are never merged, so a re-imported export would repeat codes
+    # that already belong to a product; such codes are dropped from the new copy.
+    taken = {s.gtin(c) for p in db.scalars(select(m.Product)) for c in p.barcodes}
     for kind, (model, schema) in types.items():
         pending = list(data[kind])
         while pending:
@@ -196,6 +201,11 @@ def load(db, data, user):
                     if row.get(key) is not None:
                         row[key] = ids[source][int(row[key])]
                 attrs = schema.model_validate(row).model_dump()
+                if kind == "products":
+                    attrs["barcodes"] = [
+                        c for c in attrs["barcodes"] if s.gtin(c) not in taken
+                    ]
+                    taken.update(s.gtin(c) for c in attrs["barcodes"])
                 obj = (
                     db.scalar(select(m.Brand).filter_by(name=attrs["name"]))
                     if kind == "brands"

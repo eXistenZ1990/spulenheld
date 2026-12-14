@@ -14,7 +14,7 @@ export const fields = {
   spools:
     "product_id location_id initial remaining tare status price purchased supplier batch opened dried nfc_id tray_uuid tag_uid notes",
   products:
-    "brand_id name material variant color_name colors diameter density minimum shop price nozzle_min nozzle_max bed_min bed_max drying_temp drying_hours tray_info_idx image_url notes",
+    "brand_id name material variant color_name colors diameter density minimum shop price barcodes nozzle_min nozzle_max bed_min bed_max drying_temp drying_hours tray_info_idx image_url notes",
   brands: "name tare website",
   locations: "name parent_id description humidity_note",
 };
@@ -62,6 +62,8 @@ const labels: Record<string, string> = {
   drying_temp: "Trocknung (°C)|Drying (°C)",
   drying_hours: "Trocknung (h)|Drying (h)",
   image_url: "Bild-URL|Image URL",
+  barcodes:
+    "Barcodes (EAN/UPC, kommagetrennt)|Barcodes (EAN/UPC, comma-separated)",
   description: "Beschreibung|Description",
   humidity_note: "Luftfeuchte|Humidity note",
   new: "Neu|New",

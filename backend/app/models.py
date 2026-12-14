@@ -72,6 +72,8 @@ class Product(Entity):
     image_url: M[str]
     minimum: M[int] = col(server_default="0")
     shop: M[str] = col(server_default="")
+    # Manufacturer EAN/UPC codes; one physical product may carry several (spool sizes).
+    barcodes: M[list[str]] = col(JSON, default=list, server_default="[]")
     # Set when the product was taken over from the filament catalog.
     catalog_ref: M[str | None] = col(index=True)
 

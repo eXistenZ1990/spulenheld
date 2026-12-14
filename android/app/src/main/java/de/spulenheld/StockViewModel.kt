@@ -242,6 +242,23 @@ class StockViewModel @Inject constructor(val repo: Repository) : ViewModel() {
             page = dest
         }
     }
+
+    /** Remembers a scanned [barcode] for [product] on the server unless it is known already. */
+    fun learnBarcode(product: Product, barcode: String) {
+        val p = profile ?: return
+        if (!writable || productForBarcode(barcode, stock.products) != null) return
+        viewModelScope.launch {
+            try {
+                repo.service(p).addBarcode(product.id, BarcodeIn(barcode))
+                syncJob?.join()
+                refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = tr("Barcode nicht gespeichert: ", "Barcode not saved: ") + reason(e)
+            }
+        }
+    }
     fun back() {
         message = ""
         page = when (page) {

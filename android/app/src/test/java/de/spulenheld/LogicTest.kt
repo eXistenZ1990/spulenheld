@@ -172,6 +172,45 @@ class LogicTest {
         assertNull(findTag("A1B2C3D4", twins))
     }
 
+    private val catalog =
+        Stock(
+            brands = listOf(Brand(1, "Bambu Lab", 250.0), Brand(2, "Prusament", 200.0)),
+            products =
+                listOf(
+                    Product(1, "PLA Basic", 1, "PLA", "", listOf("#0A2989"), "Blau", 1.24, 1.75, 20.0, listOf("6975337031234")),
+                    Product(2, "PLA Basic", 1, "PLA", "", listOf("#000000"), "Schwarz", 1.24, 1.75, 20.0),
+                    Product(3, "PETG HF", 1, "PETG", "HF", listOf("#0A2989"), "Blue", 1.27, 1.75, 22.0),
+                    Product(4, "PLA", 2, "PLA", "", listOf("#FFFFFF"), "Weiß", 1.24, 1.75, 25.0, listOf("012345678905"))
+                )
+        )
+
+    @Test
+    fun `barcodes are valid gtins and match products in any length form`() {
+        assertEquals("06975337031234", gtin(" 6975337031234 "))
+        assertNull(gtin("1234567"))
+        assertNull(gtin("12AB5678"))
+        assertEquals(1, productForBarcode("06975337031234", catalog.products)?.id)
+        assertEquals(4, productForBarcode("12345678905", catalog.products)?.id)
+        assertNull(productForBarcode("4006381333931", catalog.products))
+        assertNull(productForBarcode("4006381333931", listOf(Product(9, "x", 1, "PLA", "", emptyList(), "", 1.0, 1.75, null))))
+    }
+
+    @Test
+    fun `label text ranks brand material and color across languages`() {
+        val label = "Bambu Lab\nPLA Basic\nBLUE 10601\n1.75 mm  1 kg"
+        assertEquals(1, rankProducts(label, catalog).first().id)
+        assertEquals(listOf(3), rankProducts("BAMBU LAB PETG HF Blau", catalog).take(1).map { it.id })
+        assertEquals(4, rankProducts("Prusament PLA Weiss", catalog).first().id)
+    }
+
+    @Test
+    fun `label text tolerates one ocr slip but ignores unrelated text`() {
+        assertEquals(4, rankProducts("Prusamant PLA Weiss", catalog).first().id)
+        assertEquals(emptyList<Product>(), rankProducts("Made in China 1 kg", catalog))
+        assertEquals(emptyList<Product>(), rankProducts("", catalog))
+        assertEquals(emptyList<Product>(), rankProducts("PLA", catalog))
+    }
+
     @Test
     fun `scanning a known chip opens the spool or the move target`() {
         val tagged = stock.copy(spools = stock.spools + chips)

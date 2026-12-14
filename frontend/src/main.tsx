@@ -341,7 +341,11 @@ function Page({
               <dl className="pair">
                 {fields[k]
                   .split(" ")
-                  .filter((key) => row[key] != null && row[key] !== "")
+                  .filter((key) => {
+                    const value = row[key];
+                    if (Array.isArray(value)) return value.length > 0;
+                    return value != null && value !== "";
+                  })
                   .map((key) => (
                     <div key={key}>
                       <dt>{t(key)}</dt>
@@ -354,7 +358,9 @@ function Page({
                               ? place(data, row[key])
                               : key === "status"
                                 ? t(String(row[key]))
-                                : String(row[key])}
+                                : Array.isArray(row[key])
+                                  ? (row[key] as string[]).join(", ")
+                                  : String(row[key])}
                       </dd>
                     </div>
                   ))}

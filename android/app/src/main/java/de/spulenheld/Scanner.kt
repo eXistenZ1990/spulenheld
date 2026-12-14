@@ -25,6 +25,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -32,14 +33,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import java.util.concurrent.atomic.AtomicBoolean
 
+/**
+ * Shows the camera preview and hands each frame to [process]. The frame is released when the
+ * returned task completes, or at once when [process] returns null.
+ */
 @ExperimentalGetImage
 @Composable
-fun CameraScan(onScan: (String) -> Unit) {
+fun CameraFrames(process: (InputImage) -> Task<*>?) {
+    val current by rememberUpdatedState(process)
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var granted by remember { mutableStateOf(ctx.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
@@ -53,7 +61,6 @@ fun CameraScan(onScan: (String) -> Unit) {
     AndroidView(factory = { view }, modifier = Modifier.fillMaxWidth().height(360.dp))
     if (error) Text(tr("Kamera nicht verfügbar", "Camera not available"))
     DisposableEffect(owner) {
-        val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())
         val provider = ProcessCameraProvider.getInstance(ctx)
         val executor = ContextCompat.getMainExecutor(ctx)
         var stopped = false
@@ -68,18 +75,9 @@ fun CameraScan(onScan: (String) -> Unit) {
                     val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
                     analysis.setAnalyzer(executor) { proxy ->
                         val image = proxy.image
-                        if (stopped || image == null) {
-                            proxy.close()
-                        } else {
-                            scanner.process(InputImage.fromMediaImage(image, proxy.imageInfo.rotationDegrees)).addOnSuccessListener { codes ->
-                                codes.firstOrNull()?.rawValue?.let {
-                                    if (!stopped) {
-                                        stopped = true
-                                        onScan(it)
-                                    }
-                                }
-                            }.addOnCompleteListener { proxy.close() }
-                        }
+                        // A frame that cannot be handed over is skipped; it must still be released.
+                        val task = if (stopped || image == null) null else runCatching { current(InputImage.fromMediaImage(image, proxy.imageInfo.rotationDegrees)) }.getOrNull()
+                        if (task == null) proxy.close() else task.addOnCompleteListener { proxy.close() }
                     }
                     cameras.bindToLifecycle(owner, if (cameras.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA, preview, analysis)
                 }.onFailure { error = true }
@@ -88,7 +86,29 @@ fun CameraScan(onScan: (String) -> Unit) {
         onDispose {
             stopped = true
             camera?.unbindAll()
+        }
+    }
+}
+
+@ExperimentalGetImage
+@Composable
+fun CameraScan(onScan: (String) -> Unit) {
+    val scanner = remember { BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()) }
+    val done = remember { AtomicBoolean(false) }
+    DisposableEffect(scanner) {
+        onDispose {
+            // A recognition still running when the scanner closes must not navigate anymore.
+            done.set(true)
             scanner.close()
+        }
+    }
+    CameraFrames { image ->
+        if (done.get()) {
+            null
+        } else {
+            scanner.process(image).addOnSuccessListener { codes ->
+                codes.firstOrNull()?.rawValue?.let { if (done.compareAndSet(false, true)) onScan(it) }
+            }
         }
     }
 }

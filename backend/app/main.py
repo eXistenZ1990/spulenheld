@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 from . import (
     backups,
+    barcodes,
     catalog,
     catalogsync,
     cloudaccounts,
@@ -146,6 +147,12 @@ def register(model, schema, output):
                     raise HTTPException(409)
                 seen.add(parent)
                 parent = find(db, parent).parent_id
+        values = body.model_dump()
+        if isinstance(row, m.Product):
+            if not new and "barcodes" not in body.model_fields_set:
+                # Codes learned by the app meanwhile survive edits that leave them out.
+                values = {k: v for k, v in values.items() if k != "barcodes"}
+            barcodes.ensure_unique(db, row.id, values.get("barcodes", []))
         changes = []
         if isinstance(row, m.Spool) and not new:
             if row.slot_id and (
@@ -162,7 +169,7 @@ def register(model, schema, output):
                 changes.append("weighed")
             if row.dried != body.dried:
                 changes.append("dried")
-        for key, value in body.model_dump().items():
+        for key, value in values.items():
             setattr(row, key, value)
         db.add(row)
         db.flush()
@@ -204,7 +211,9 @@ def register(model, schema, output):
 
     @router.post(path, status_code=201, response_model=output, tags=[path])
     def create(body: schema, db: DB, user: Editor):  # type: ignore[valid-type]
-        return save(db, model(), body, user)
+        # The lock keeps barcode uniqueness checks of parallel writes consistent.
+        with reports.lock:
+            return save(db, model(), body, user)
 
     @router.put(path + "/{item_id}", response_model=output, tags=[path])
     def update(item_id: int, body: schema, db: DB, user: Editor):  # type: ignore[valid-type]
@@ -247,6 +256,7 @@ app.include_router(consumption.router, prefix="/api/v1")
 app.include_router(costs.router, prefix="/api/v1")
 app.include_router(notify.router, prefix="/api/v1")
 app.include_router(catalog.router, prefix="/api/v1")
+app.include_router(barcodes.router, prefix="/api/v1")
 app.include_router(printercatalog.router, prefix="/api/v1")
 app.include_router(router, prefix="/api/v1")
 static = Path("static")

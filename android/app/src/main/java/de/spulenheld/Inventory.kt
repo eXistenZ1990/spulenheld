@@ -1,5 +1,7 @@
 package de.spulenheld
 
+import androidx.activity.compose.BackHandler
+import androidx.camera.core.ExperimentalGetImage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -101,22 +103,27 @@ fun Details(vm: StockViewModel) {
 }
 
 @Composable
-fun Choice(label: String, current: String, items: List<Pair<Int, String>>, choose: (Int) -> Unit) {
+fun Choice(label: String, current: String, items: List<Pair<Int, String>>, open: (Boolean) -> Unit = {}, choose: (Int) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
+    fun show(value: Boolean) {
+        expanded = value
+        open(value)
+    }
     Column {
         Text(label, style = MaterialTheme.typography.labelLarge)
-        TextButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text(current + "  ▾") }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        TextButton(onClick = { show(true) }, modifier = Modifier.fillMaxWidth()) { Text(current + "  ▾") }
+        DropdownMenu(expanded = expanded, onDismissRequest = { show(false) }) {
             items.forEach { (id, title) ->
                 DropdownMenuItem(text = { Text(title) }, onClick = {
+                    show(false)
                     choose(id)
-                    expanded = false
                 })
             }
         }
     }
 }
 
+@ExperimentalGetImage
 @Composable
 fun Form(vm: StockViewModel) {
     val stock = vm.stock
@@ -137,16 +144,30 @@ fun Form(vm: StockViewModel) {
     var purchased by remember { mutableStateOf(s.purchased.orEmpty()) }
     val value = if (gross.isBlank()) remaining.decimal() else net(gross, tare)
     val valid = value != null && tare.decimal() != null && (initial.decimal() ?: 0.0) > 0 && (price.isBlank() || price.decimal() != null) && listOf(opened, dried, purchased).all { it.isBlank() || runCatching { LocalDate.parse(it) }.isSuccess }
-    Heading(original?.label() ?: tr("Spule anlegen", "Add spool"))
-    if (s.slot_id == null) {
-        Choice(tr("Filament", "Filament"), stock.title(s.product_id), stock.products.map { it.id to stock.title(it.id) }) { id ->
-            s = s.copy(product_id = id)
-            val product = stock.product(id)
-            if (original == null) {
-                tare = (stock.brands.find { it.id == product?.brand_id }?.tare ?: 0.0).display()
-                price = product?.price?.display().orEmpty()
-            }
+    fun choose(id: Int) {
+        s = s.copy(product_id = id)
+        val product = stock.product(id)
+        if (original == null) {
+            tare = (stock.brands.find { it.id == product?.brand_id }?.tare ?: 0.0).display()
+            price = product?.price?.display().orEmpty()
         }
+    }
+
+    // The label scan stays inside the form so values entered before it are kept.
+    var scanning by remember { mutableStateOf(false) }
+    BackHandler(scanning) { scanning = false }
+    Heading(original?.label() ?: tr("Spule anlegen", "Add spool"))
+    if (scanning) {
+        LabelScan(vm) { product ->
+            choose(product.id)
+            scanning = false
+        }
+        Secondary(tr("Abbrechen", "Cancel")) { scanning = false }
+        return
+    }
+    if (original == null) Secondary(tr("Etikett scannen", "Scan label")) { scanning = true }
+    if (s.slot_id == null) {
+        Choice(tr("Filament", "Filament"), stock.title(s.product_id), stock.products.map { it.id to stock.title(it.id) }) { choose(it) }
         Choice(tr("Lagerort", "Location"), stock.place(s.location_id), listOf(0 to "–") + stock.places.map { it.id to stock.place(it.id) }) { s = s.copy(location_id = it.takeIf { v -> v > 0 }) }
     }
     Section {

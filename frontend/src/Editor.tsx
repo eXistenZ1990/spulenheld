@@ -27,6 +27,10 @@ const required =
   );
 const nullable =
   "tray_info_idx tray_uuid tag_uid nfc_id purchased opened dried".split(" ");
+const codes = (value: unknown) =>
+  String(value ?? "")
+    .split(/[\s,]+/)
+    .filter(Boolean);
 const choices: Record<string, string[]> = {
   status: ["new", "active", "empty", "archived"],
   diameter: ["1.75", "2.85"],
@@ -59,6 +63,7 @@ export function Editor({
       ? {
           tray_uuid: null,
           nfc_id: null,
+          barcodes: [],
           tag_uid: null,
           opened: null,
           dried: null,
@@ -77,17 +82,26 @@ export function Editor({
     mutationFn: () => {
       const body: Row = {};
       for (const key of keys) {
+        // Unchanged barcodes are left out so codes the app learned meanwhile are kept.
+        if (
+          key === "barcodes" &&
+          edit &&
+          codes(v[key]).join() === codes(row.barcodes).join()
+        )
+          continue;
         const value = String(v[key] ?? "").trim();
         body[key] =
           key === "colors"
             ? value.split(",").map((s) => s.trim())
-            : numeric.includes(key)
-              ? value === ""
-                ? null
-                : Number(value)
-              : nullable.includes(key) && !value
-                ? null
-                : value;
+            : key === "barcodes"
+              ? codes(value)
+              : numeric.includes(key)
+                ? value === ""
+                  ? null
+                  : Number(value)
+                : nullable.includes(key) && !value
+                  ? null
+                  : value;
       }
       return api(edit ? k + "/" + row.id : k, edit ? "PUT" : "POST", body);
     },
