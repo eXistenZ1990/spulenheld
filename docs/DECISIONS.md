@@ -26,6 +26,7 @@
 - Cleartext HTTP is allowed because many self-hosted installations run on a LAN without TLS. The connect screen warns about it.
 - Release builds are not minified to avoid Gson reflection breakage. Signing is optional through environment variables; without them assembleRelease produces an unsigned APK.
 - Web labels keep https URLs. External camera apps open them in the browser; the in-app scanner and NFC reader handle them in the app. Verified Android App Links are impossible for arbitrary self-hosted domains.
+- Bambu RFID chips are identified by UID only. Their content is encrypted MIFARE Classic, which many phones cannot read, while the UID is readable on every NFC-A phone. The AMS may report a longer tag_uid than the chip's UID, so a UID of at least four bytes also matches the start or end of tag_uid in either byte order, only if exactly one spool matches. Matching runs against the local snapshot and works offline.
 - Instrumented tests use MockWebServer on the device instead of a real server, so they need no credentials and never touch user data.
 
 ## Milestone 5

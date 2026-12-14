@@ -7,7 +7,7 @@ Native App (Kotlin, Jetpack Compose, Material 3 mit Dynamic Color) für Android 
 - Kopplung per QR-Code aus **Daten & Sicherung → App verbinden** im Web oder Anmeldung mit Benutzername und Passwort. Mehrere Serverprofile, das API-Token liegt mit einem Android-Keystore-Schlüssel verschlüsselt in Room.
 - Spulenliste mit Suche, Details, Anlegen, Bearbeiten und Wiegen (Bruttogewicht minus Leergewicht).
 - QR-Scan per Kamera: Lagerort und Spule scannen, dann **Hierhin verschieben**. Ein Spulen-QR allein öffnet die Details. Etiketten anderer Server werden abgelehnt.
-- NFC: eigene NTAG-Tags mit dem Spulenlink beschreiben und lesen. Bambu-RFID-Spulen werden nicht überschrieben.
+- NFC: eigene NTAG-Tags mit dem Spulenlink beschreiben und lesen. Bambu-RFID-Spulen werden nicht überschrieben, aber über die Chip-UID erkannt, sobald das AMS sie einmal gemeldet hat.
 - Live-AMS-Ansicht per WebSocket, Fremdspulen einem Platz zuordnen, neue RFID-Spulen anlegen.
 - Offline-Cache. Änderungen an Spulen landen in einer Warteschlange und werden bei Verbindung in Reihenfolge übertragen. Jede Änderung trägt eine Operations-ID. Wiederholungen nach Abbrüchen legen daher keine Duplikate an. Konflikte: Die letzte Änderung gewinnt, das Ereignis-Log des Servers hält jede Änderung mit Quelle `mobile` fest.
 - Warnungen als lokale Benachrichtigung, geprüft beim Öffnen und alle 15 Minuten per WorkManager. Kein Google-Push-Dienst nötig.

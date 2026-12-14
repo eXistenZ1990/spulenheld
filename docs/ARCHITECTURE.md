@@ -33,7 +33,7 @@ Pairing: POST /api/v1/mobile/pair needs a browser session and returns a single-u
 
 Sync: spool edits are applied to the local snapshot and appended to the queue with a UUID operation. New spools get negative local IDs. Refresh drains the queue in order through POST /api/v1/mobile/sync, which records the operation in the event data and returns the earlier result on replay. The returned ID replaces the local one in the snapshot and in later queued edits. A refresh then reloads the inventory. Triggers are WebSocket messages on /api/v1/live, a 60 s poll (8 s while offline), the Sync button and a 15 min WorkManager job that also posts alert notifications. Slot assignment goes directly to the server.
 
-Labels are parsed only when their origin equals the active profile. The camera uses CameraX with ML Kit, NFC uses reader mode with an NDEF URI record. spulenheld://open?label=<url> opens a label from other apps.
+Labels are parsed only when their origin equals the active profile. The camera uses CameraX with ML Kit, NFC uses reader mode with an NDEF URI record. A chip without a matching label URI, such as a Bambu RFID tag, is identified by its UID: findTag compares it with the printer-reported tag_uid and the written nfc_id in the cached snapshot. spulenheld://open?label=<url> opens a label from other apps.
 
 ## Milestone 5
 

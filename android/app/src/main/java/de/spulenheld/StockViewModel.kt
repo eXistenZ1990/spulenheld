@@ -37,6 +37,11 @@ class ScanState {
             }
         }
     }
+    fun acceptTag(uid: String, stock: Stock): Page? {
+        val spool = findTag(uid, stock.spools) ?: return null
+        selected = spool.id
+        return if (target != null) Page.Move else Page.Details
+    }
 }
 
 @HiltViewModel
@@ -216,6 +221,23 @@ class StockViewModel @Inject constructor(val repo: Repository) : ViewModel() {
         if (dest == null) {
             message = tr("Etikett gehört nicht zu diesem Bestand", "Label does not match this inventory")
             page = if (profile == null) Page.Connect else Page.Inventory
+        } else {
+            page = dest
+        }
+    }
+
+    /** Handles a read NFC chip: an own label URI wins, otherwise the chip UID is looked up. */
+    fun scannedTag(raw: String?, uid: String) {
+        val p = profile
+        if (raw != null && p != null && parseLabel(raw, p.url) != null) return scanned(raw)
+        val dest = scan.acceptTag(uid, stock)
+        if (dest == null) {
+            message = if (raw != null) {
+                tr("Etikett gehört nicht zu diesem Bestand", "Label does not match this inventory")
+            } else {
+                tr("Unbekannter Chip. Bambu-Spulen einmal ins AMS legen, damit der Chip bekannt ist.", "Unknown tag. Load Bambu spools into the AMS once so the tag is known.")
+            }
+            page = if (p == null) Page.Connect else Page.Inventory
         } else {
             page = dest
         }

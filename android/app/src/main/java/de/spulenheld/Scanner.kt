@@ -103,7 +103,7 @@ fun TagScan(activity: MainActivity, vm: StockViewModel) {
     val write = vm.writing
     val spool = vm.selected
     val url = vm.profile!!.url
-    Text(if (write) tr("Eigenen beschreibbaren NTAG anhalten. Der bisherige Inhalt wird ersetzt.", "Hold your writable NTAG near the phone. Its previous content will be replaced.") else tr("NFC-Tag an das Gerät halten", "Hold the NFC tag near the phone"))
+    Text(if (write) tr("Eigenen beschreibbaren NTAG anhalten. Der bisherige Inhalt wird ersetzt.", "Hold your writable NTAG near the phone. Its previous content will be replaced.") else tr("NFC-Tag oder Chip einer Bambu-Spule an das Gerät halten", "Hold the NFC tag or a Bambu spool's chip near the phone"))
     var armed by remember { mutableStateOf(!write) }
     if (!armed) Button(onClick = { armed = true }) { Text(tr("Tag jetzt beschreiben", "Write tag now")) }
     if (armed) {
@@ -127,7 +127,7 @@ fun TagScan(activity: MainActivity, vm: StockViewModel) {
                                 it.format(message)
                             }
                         }
-                        val uid = tag.id.joinToString("") { "%02X".format(it) }
+                        val uid = tag.id.hex()
                         activity.runOnUiThread {
                             if (active) {
                                 active = false
@@ -135,11 +135,17 @@ fun TagScan(activity: MainActivity, vm: StockViewModel) {
                             }
                         }
                     } else {
-                        val raw = requireNotNull(tech).use {
-                            it.connect()
-                            it.ndefMessage?.records?.firstOrNull()?.toUri()?.toString()
+                        // Manufacturer chips such as Bambu RFID tags carry no NDEF data; their UID still identifies the spool.
+                        val raw = tech?.let { ndef ->
+                            runCatching {
+                                ndef.use {
+                                    it.connect()
+                                    it.ndefMessage?.records?.firstOrNull()?.toUri()?.toString()
+                                }
+                            }.getOrNull()
                         }
-                        activity.runOnUiThread { if (active) vm.scanned(raw.orEmpty()) }
+                        val uid = tag.id.hex()
+                        activity.runOnUiThread { if (active) vm.scannedTag(raw, uid) }
                     }
                 } catch (_: Exception) {
                     activity.runOnUiThread { if (active) vm.message = tr("Tag konnte nicht verarbeitet werden", "Unable to process tag") }

@@ -67,6 +67,7 @@ data class Bay(val id: Int, val index: Int, val active: Boolean, val report: Rep
     fun occupied() = spool != null || !report.material.isNullOrEmpty() || !report.uuid.isNullOrEmpty() || !report.profile.isNullOrEmpty()
 }
 data class Ams(val id: Int, val kind: String, val index: Int, val humidity: Double?, val temp: Double?, val slots: List<Bay>)
+
 // connection is null in snapshots cached by older app versions.
 data class Printer(val id: Int, val name: String, val status: String, val units: List<Ams>, val connection: String? = null)
 data class Devices(val printers: List<Printer> = emptyList(), val removed: List<Int> = emptyList())
@@ -164,3 +165,36 @@ fun parseLabel(raw: String, base: String): Label? = runCatching {
         else -> null
     }
 }.getOrNull()
+
+private const val MIN_TAG_PREFIX = 8
+
+fun ByteArray.hex(): String = joinToString("") { "%02X".format(it) }
+
+private val HEX_ID = Regex("[0-9A-Fa-f:\\- ]*")
+
+/** Uppercase hex digits of a chip id, or "" when it is not hex, empty or only zeros. */
+fun hexId(value: String?): String {
+    val text = value.orEmpty()
+    if (!HEX_ID.matches(text)) return ""
+    val digits = text.uppercase().filter { it in '0'..'9' || it in 'A'..'F' }
+    return if (digits.trim('0').isEmpty()) "" else digits
+}
+
+/**
+ * Finds the spool whose chip has the scanned UID. Exact matches on the printer-reported
+ * tag_uid or a written nfc_id win. Printers may report a longer id than the chip's own UID
+ * (Bambu sends eight bytes for four-byte chips), so a scanned UID of at least four bytes also
+ * matches the start or end of tag_uid in either byte order, but only when exactly one spool matches.
+ */
+fun findTag(uid: String, spools: List<Spool>): Spool? {
+    val id = hexId(uid)
+    if (id.isEmpty()) return null
+    spools.find { hexId(it.tag_uid) == id || hexId(it.nfc_id) == id }?.let { return it }
+    if (id.length < MIN_TAG_PREFIX || id.length % 2 != 0) return null
+    val forms = listOf(id, id.chunked(2).reversed().joinToString(""))
+    val matches = spools.filter {
+        val stored = hexId(it.tag_uid)
+        stored.length > id.length && forms.any { form -> stored.startsWith(form) || stored.endsWith(form) }
+    }
+    return matches.singleOrNull()
+}

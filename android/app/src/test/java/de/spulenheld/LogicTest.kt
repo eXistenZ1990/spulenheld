@@ -119,4 +119,68 @@ class LogicTest {
         assertNull(scan.accept(Label.Location(99), stock))
         assertEquals(3, scan.selected)
     }
+
+    private val chips =
+        listOf(
+            Spool(id = 10, tag_uid = "A1B2C3D400000100"),
+            Spool(id = 11, tag_uid = "0000000000000000"),
+            Spool(id = 12, nfc_id = "04AABBCCDD1180"),
+            Spool(id = 13, tag_uid = "5566778899AABBCC")
+        )
+
+    @Test
+    fun `hex ids are normalized and empty or zero ids ignored`() {
+        assertEquals("A1B2C3D4", hexId(" a1:b2:c3:d4 "))
+        assertEquals("", hexId("0000"))
+        assertEquals("", hexId(null))
+        assertEquals("", hexId("PLA rot"))
+        assertEquals("", hexId(" - "))
+        assertEquals("0A0B", byteArrayOf(10, 11).hex())
+    }
+
+    @Test
+    fun `chip uids also match padded or fully reversed printer ids at the end`() {
+        val padded = listOf(Spool(id = 20, tag_uid = "00000000A1B2C3D4"), Spool(id = 21, tag_uid = "00000000DDCCBBAA"))
+        assertEquals(20, findTag("A1B2C3D4", padded)?.id)
+        assertEquals(21, findTag("AABBCCDD", padded)?.id)
+    }
+
+    @Test
+    fun `exact chip matches win and odd or longer uids never match by prefix`() {
+        val twins = chips + Spool(id = 14, tag_uid = "A1B2C3D4FFFFFFFF") + Spool(id = 15, nfc_id = "A1B2C3D4")
+        assertEquals(15, findTag("A1B2C3D4", twins)?.id)
+        assertNull(findTag("A1B2C3D40", chips))
+        assertNull(findTag("A1B2C3D400000100FF", chips))
+        val reversedTwins = listOf(Spool(id = 16, tag_uid = "D4C3B2A100000000"), Spool(id = 17, tag_uid = "A1B2C3D400000000"))
+        assertNull(findTag("A1B2C3D4", reversedTwins))
+    }
+
+    @Test
+    fun `chip uids match exact ids first and padded printer ids by prefix`() {
+        assertEquals(12, findTag("04aabbccdd1180", chips)?.id)
+        assertEquals(13, findTag("5566778899AABBCC", chips)?.id)
+        assertEquals(10, findTag("A1B2C3D4", chips)?.id)
+        assertEquals(10, findTag("D4C3B2A1", chips)?.id)
+    }
+
+    @Test
+    fun `chip uids never match zeros short or ambiguous prefixes`() {
+        assertNull(findTag("00000000", chips))
+        assertNull(findTag("A1B2", chips))
+        assertNull(findTag("DEADBEEF", chips))
+        val twins = chips + Spool(id = 14, tag_uid = "A1B2C3D4FFFFFFFF")
+        assertNull(findTag("A1B2C3D4", twins))
+    }
+
+    @Test
+    fun `scanning a known chip opens the spool or the move target`() {
+        val tagged = stock.copy(spools = stock.spools + chips)
+        val scan = ScanState()
+        assertEquals(Page.Details, scan.acceptTag("A1B2C3D4", tagged))
+        assertEquals(10, scan.selected)
+        scan.target = 2
+        assertEquals(Page.Move, scan.acceptTag("04AABBCCDD1180", tagged))
+        assertEquals(12, scan.selected)
+        assertNull(ScanState().acceptTag("DEADBEEF", tagged))
+    }
 }
