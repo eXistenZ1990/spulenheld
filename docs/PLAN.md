@@ -31,3 +31,14 @@ Druckeranbindung, Dashboard, PWA und Android folgen in späteren Meilensteinen.
 4. Debug- und Release-Build, Lint, Tests, APK-Artefakte, Dokumentation und Serverupdate prüfen.
 
 Stand: Meilenstein 4 abgeschlossen. Unit- und instrumentierte Tests laufen auf dem isolierten Emulator Spulenheld_Test, die CI baut Debug- und Release-APK.
+
+## Meilenstein 5
+
+1. Druckaufträge aus gcode_state, Dateiname, Fortschritt und aktivem Slot erfassen. Nach Druckende das Filamentgewicht aus den 3MF-Metadaten per FTPS (Port 990, gepinntes Zertifikat, nur lesen, pro Drucker abschaltbar) den genutzten Spulen zuordnen und abziehen. Abgebrochene Drucke anteilig schätzen. Ohne Metadaten den Auftrag zur Prüfung markieren. Jede Buchung ist korrigierbar. Simulator um Druckablauf und FTPS-Server erweitern.
+2. Benachrichtigungskanäle Webhook, ntfy und E-Mail mit Testversand. Neue Warnungen (fast leer, Trocknung, Mindestbestand, AMS-Feuchte, Druck prüfen) einmalig senden.
+3. Optionale MQTT-Ausgabe mit Home-Assistant-Discovery für Bestandswerte und Spulen.
+4. Accessibility mit axe in Playwright prüfen und beheben. API und Oberfläche mit großem Testbestand messen.
+5. Benutzerhandbuch mit automatisch erzeugten Screenshots einer frischen Demo-Instanz.
+6. Lint, Tests, Migration, Docker und Dokumentation prüfen.
+
+Stand: Meilenstein 5 umgesetzt. Verbrauch pro Druck, Benachrichtigungen, Home-Assistant-Ausgabe, Accessibility- und Performance-Prüfung (docs/QUALITY.md) und Benutzerhandbuch (docs/HANDBUCH.md).

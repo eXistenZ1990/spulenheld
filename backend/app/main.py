@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import threading
 from contextlib import asynccontextmanager
 from math import pi
@@ -12,10 +13,26 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
-from . import backups, overview, printers, reports, transfer
+from . import (
+    backups,
+    catalog,
+    catalogsync,
+    cloudaccounts,
+    consumption,
+    costs,
+    homeassistant,
+    notify,
+    overview,
+    printercatalog,
+    printers,
+    printersync,
+    reports,
+    transfer,
+)
 from . import models as m
 from . import schemas as s
 from .auth import DB, Editor, Viewer, router
+from .pricing import price_lock
 from .transport import lifespan
 
 
@@ -27,6 +44,15 @@ async def startup(app):
             threading.Thread(
                 target=backups.scheduled, args=(stop,), daemon=True
             ).start()
+        if os.getenv("NOTIFY_SECONDS", "60") != "0":
+            threading.Thread(target=notify.loop, args=(stop,), daemon=True).start()
+        if catalogsync.interval() > 0 and catalogsync.urls():
+            threading.Thread(target=catalogsync.loop, args=(stop,), daemon=True).start()
+        if catalogsync.interval() > 0 and printersync.repo():
+            threading.Thread(target=printersync.loop, args=(stop,), daemon=True).start()
+        if os.getenv("HA_MQTT_HOST"):
+            publisher = homeassistant.Publisher()
+            threading.Thread(target=publisher.run, args=(stop,), daemon=True).start()
         try:
             yield
         finally:
@@ -56,7 +82,7 @@ async def headers(request: Request, call_next):
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
-    if request.url.path.startswith("/api"):
+    if request.url.path.startswith("/api") and "Cache-Control" not in response.headers:
         response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -80,6 +106,7 @@ def record(db, spool, user, kind, operation=None):
                 "remaining": spool.remaining,
                 "slot_id": spool.slot_id,
                 "status": spool.status,
+                **price_lock(db, spool),
             },
         )
     )
@@ -215,6 +242,12 @@ def events(item_id: int, user: Viewer, db: DB):
 for module in (overview, transfer, backups):
     app.include_router(module.router, prefix="/api/v1")
 app.include_router(printers.router, prefix="/api/v1")
+app.include_router(cloudaccounts.router, prefix="/api/v1")
+app.include_router(consumption.router, prefix="/api/v1")
+app.include_router(costs.router, prefix="/api/v1")
+app.include_router(notify.router, prefix="/api/v1")
+app.include_router(catalog.router, prefix="/api/v1")
+app.include_router(printercatalog.router, prefix="/api/v1")
 app.include_router(router, prefix="/api/v1")
 static = Path("static")
 if static.is_dir():

@@ -44,6 +44,15 @@ jobs:
           TEST_URL: http://127.0.0.1:18082
           DEMO_PROJECT: spulenheld-demo
           PORT: "18082"
+      - run: docker compose -p spulenheld-quality --profile demo up -d --build
+        env:
+          PORT: "18084"
+      - working-directory: frontend
+        run: npx playwright test quality.spec.ts
+        env:
+          TEST_URL: http://127.0.0.1:18084
+          QUALITY_PROJECT: spulenheld-quality
+          PORT: "18084"
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: docker compose -p spulenheld-comfort up -d --wait --build
         env:

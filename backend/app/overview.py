@@ -26,12 +26,19 @@ class Thresholds(Input):
     grams: int = Field(default=100, ge=0, le=100000)
     humidity: int = Field(default=4, ge=1, le=5)
     days: int = Field(default=30, ge=0, le=36500)
+    kwh_price: float | None = Field(default=None, ge=0, le=10)
 
 
 @router.put("/limits")
 def limits(body: Thresholds, user: Viewer, db: DB):
     admin(user)
-    db.merge(m.Limits(id=1, **body.model_dump()))
+    values = body.model_dump()
+    current = db.get(m.Limits, 1)
+    # Forms that only edit the alert thresholds keep the electricity price.
+    if "kwh_price" not in body.model_fields_set and current:
+        values["kwh_price"] = current.kwh_price
+    body = Thresholds(**values)
+    db.merge(m.Limits(id=1, **values))
     db.commit()
     reports.changed()
     return body
@@ -39,6 +46,10 @@ def limits(body: Thresholds, user: Viewer, db: DB):
 
 @router.get("/overview")
 def overview(user: Viewer, db: DB):
+    return summarize(db)
+
+
+def summarize(db):
     rules = db.get(m.Limits, 1) or Thresholds()
     items = {p.id: p for p in db.scalars(select(m.Product))}
     stock: Counter[int] = Counter()

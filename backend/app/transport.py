@@ -1,4 +1,3 @@
-import json
 import logging
 import os
 import socket
@@ -12,12 +11,12 @@ import paho.mqtt.client as mqtt
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import reports
+from . import cloudlink
 from .db import engine
-from .models import Printer
+from .ingest import PUSH, Superseded, receive, set_status, update
+from .models import CloudAccount, Printer
 
 logger = logging.getLogger(__name__)
-PUSH = '{"pushing":{"sequence_id":"0","command":"pushall"}}'
 
 
 class PinnedTLS(ssl.SSLContext):
@@ -36,26 +35,11 @@ class PinnedTLS(ssl.SSLContext):
     check_peer: Callable
 
 
-def update(pid, revision, change):
-    with reports.lock, Session(engine) as db:
-        p = db.get(Printer, pid)
-        if not p or p.revision != revision:
-            raise ConnectionAbortedError()
-        change(db, p)
-        if db.dirty:
-            db.commit()
-            reports.changed()
-
-
 def worker(pid, revision, stop):
     delay = 1
 
     def status(value):
-        def save(db, p):
-            if p.status != value:
-                p.status = value
-
-        update(pid, revision, save)
+        set_status(pid, revision, value)
 
     def pin(der):
         def verify(db, p):
@@ -77,7 +61,7 @@ def worker(pid, revision, stop):
         try:
             with Session(engine) as db:
                 p = db.get(Printer, pid)
-                if not p or p.revision != revision:
+                if not p or p.revision != revision or p.connection != "local":
                     return
                 serial = p.serial
                 host = p.host
@@ -108,19 +92,7 @@ def worker(pid, revision, stop):
                 request()
 
             def message(c, userdata, msg):
-                if len(msg.payload) > 2000000:
-                    return
-                try:
-                    payload = json.loads(msg.payload)
-                    update(
-                        pid,
-                        revision,
-                        lambda db, printer: reports.apply_report(db, printer, payload),
-                    )
-                except (ValueError, RecursionError):
-                    return
-                except Exception:  # noqa: BLE001 - isolate device failures without logging secrets
-                    logger.warning("Rejected report for printer %s", pid)
+                receive(pid, revision, msg.payload)
 
             client.on_connect = connected
             client.on_message = message
@@ -144,29 +116,60 @@ def worker(pid, revision, stop):
             client.disconnect()
         try:
             status(failure)
-        except ConnectionAbortedError:
+        except Superseded:
             return
         if stop.wait(delay):
             return
         delay = min(120, delay * 2)
 
 
+def wanted(db) -> dict[tuple, tuple]:
+    """Map each desired connection to its worker target and arguments."""
+    result: dict[tuple, tuple] = {}
+    for pid, revision in db.execute(
+        select(Printer.id, Printer.revision).filter_by(connection="local")
+    ):
+        result[("local", pid, revision)] = (worker, (pid, revision))
+    for aid, revision in db.execute(select(CloudAccount.id, CloudAccount.revision)):
+        printers = tuple(
+            tuple(row)
+            for row in db.execute(
+                select(Printer.id, Printer.revision, Printer.serial)
+                .filter_by(connection="cloud", account_id=aid)
+                .order_by(Printer.id)
+            )
+        )
+        if printers:
+            key = ("cloud", aid, revision, printers)
+            result[key] = (cloudlink.account_worker, (aid, revision, printers))
+    return result
+
+
 def supervise(stop):
     workers: dict[tuple, tuple[threading.Event, threading.Thread]] = {}
+    retiring: dict[tuple, threading.Thread] = {}
     while not stop.is_set():
         try:
             with Session(engine) as db:
-                keys = {
-                    tuple(row)
-                    for row in db.execute(select(Printer.id, Printer.revision))
-                }
+                targets = wanted(db)
             for key, (flag, thread) in list(workers.items()):
-                if key not in keys or not thread.is_alive():
+                if key not in targets or not thread.is_alive():
                     flag.set()
                     del workers[key]
-            for key in keys - workers.keys():
+                    if key[0] == "cloud" and thread.is_alive():
+                        retiring[key] = thread
+            retiring = {k: t for k, t in retiring.items() if t.is_alive()}
+            # One broker session per account: wait until a replaced worker
+            # has disconnected, so it cannot displace its successor.
+            busy = {key[1] for key in retiring}
+            for key in targets.keys() - workers.keys():
+                if key[0] == "cloud" and key[1] in busy:
+                    continue
+                target, args = targets[key]
                 flag = threading.Event()
-                thread = threading.Thread(target=worker, args=(*key, flag), daemon=True)
+                thread = threading.Thread(
+                    target=target, args=(*args, flag), daemon=True
+                )
                 workers[key] = (flag, thread)
                 thread.start()
         except Exception:  # noqa: BLE001 - isolate device failures without logging secrets
@@ -182,6 +185,9 @@ async def lifespan(app):
     if os.getenv("PRINTER_WORKERS", "1") == "1":
         with Session(engine) as db:
             db.query(Printer).update({"status": "offline"})
+            db.query(CloudAccount).filter(
+                CloudAccount.status.not_in(("expired", "blocked"))
+            ).update({"status": "connecting", "retry_at": None})
             db.commit()
         threading.Thread(target=supervise, args=(stop,), daemon=True).start()
     try:

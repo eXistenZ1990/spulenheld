@@ -13,6 +13,7 @@ import {
   type Section,
 } from "./data";
 import { Button } from "./ui/button";
+import { CatalogPicker, type CatalogPick } from "./Catalog";
 
 const refs: Record<string, Section> = {
   brand_id: "brands",
@@ -67,6 +68,9 @@ export function Editor({
       : {}),
   });
   const [gross, weigh] = useState("");
+  // While a catalog entry is taken over, the form is locked so the result
+  // cannot overwrite newer input or be saved half-applied.
+  const [picking, setPicking] = useState(false);
   const invalid = gross !== "" && Number(gross) < Number(v.tare);
   const keys = fields[k].split(" ");
   const mutation = useMutation({
@@ -111,6 +115,17 @@ export function Editor({
     if (gross && update.tare != null)
       update.remaining = Math.max(0, +gross - Number(update.tare));
     set({ ...v, ...update });
+  }
+  function pick(choice: CatalogPick) {
+    weigh("");
+    set((prev) => ({
+      ...prev,
+      product_id: choice.product_id,
+      initial: choice.initial,
+      remaining: choice.initial,
+      tare: choice.tare,
+      price: choice.price,
+    }));
   }
   function field(key: string) {
     const ref = refs[key];
@@ -180,51 +195,68 @@ export function Editor({
   }
   const cutoff = k === "spools" ? 6 : k === "products" ? 8 : keys.length;
   return (
-    <form
-      className="panel editor"
-      onSubmit={(e) => {
-        e.preventDefault();
-        mutation.mutate();
-      }}
-    >
-      <div className="pair">
-        {keys.slice(0, cutoff).map(field)}
-        {k === "spools" && (
-          <label>
-            {t("gross")}
-            <input
-              type="number"
-              step="any"
-              min="0"
-              value={gross}
-              onChange={(e) => {
-                weigh(e.target.value);
-                if (e.target.value)
-                  set({
-                    ...v,
-                    remaining: Math.max(0, +e.target.value - Number(v.tare)),
-                  });
-              }}
-            />
-            {invalid && <span role="alert">{t("invalid")}</span>}
-          </label>
-        )}
-      </div>
-      {keys.length > cutoff && (
-        <details>
-          <summary>{t("more")}</summary>
-          <div className="pair">{keys.slice(cutoff).map(field)}</div>
-        </details>
+    <>
+      {k === "spools" && !row && (
+        <CatalogPicker
+          onPick={pick}
+          onPending={setPicking}
+          productId={Number(v.product_id) || null}
+        />
       )}
-      {mutation.error && <p role="alert">{mutation.error.message}</p>}
-      <div className="flex gap-2">
-        <Button disabled={invalid || mutation.isPending}>{t("save")}</Button>
-        <Button variant="secondary" asChild>
-          <Link to={edit ? "/" + k + "/" + row.id : "/" + k}>
-            {t("cancel")}
-          </Link>
-        </Button>
-      </div>
-    </form>
+      <form
+        className="panel editor"
+        aria-busy={picking}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!picking) mutation.mutate();
+        }}
+      >
+        <fieldset disabled={picking} className="contents">
+          <div className="pair">
+            {keys.slice(0, cutoff).map(field)}
+            {k === "spools" && (
+              <label>
+                {t("gross")}
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={gross}
+                  onChange={(e) => {
+                    weigh(e.target.value);
+                    if (e.target.value)
+                      set({
+                        ...v,
+                        remaining: Math.max(
+                          0,
+                          +e.target.value - Number(v.tare),
+                        ),
+                      });
+                  }}
+                />
+                {invalid && <span role="alert">{t("invalid")}</span>}
+              </label>
+            )}
+          </div>
+          {keys.length > cutoff && (
+            <details>
+              <summary>{t("more")}</summary>
+              <div className="pair">{keys.slice(cutoff).map(field)}</div>
+            </details>
+          )}
+          {mutation.error && <p role="alert">{mutation.error.message}</p>}
+          <div className="flex gap-2">
+            <Button disabled={invalid || mutation.isPending}>
+              {t("save")}
+            </Button>
+            <Button variant="secondary" asChild>
+              <Link to={edit ? "/" + k + "/" + row.id : "/" + k}>
+                {t("cancel")}
+              </Link>
+            </Button>
+          </div>
+        </fieldset>
+      </form>
+    </>
   );
 }

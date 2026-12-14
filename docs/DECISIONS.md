@@ -27,3 +27,71 @@
 - Release builds are not minified to avoid Gson reflection breakage. Signing is optional through environment variables; without them assembleRelease produces an unsigned APK.
 - Web labels keep https URLs. External camera apps open them in the browser; the in-app scanner and NFC reader handle them in the app. Verified Android App Links are impossible for arbitrary self-hosted domains.
 - Instrumented tests use MockWebServer on the device instead of a real server, so they need no credentials and never touch user data.
+
+## Milestone 5
+
+- Consumption uses the slicer weight from the 3MF on the printer instead of estimating from AMS remain or extrusion length. It is the most accurate source available without control commands. FTPS stays read-only (RETR only) and is enabled per printer by default because it uses the same credentials and pinned certificate as MQTT.
+- A failed print books the slicer weight scaled by the last progress. This is an estimate and shown like any booking, so users can correct it. Prints that ran while Spulenheld was offline are not reconstructed.
+- Filaments are matched to slots used during the print by material and nearest color because reports do not reliably include the AMS mapping. Ambiguous or unmatched filaments leave the job for review instead of guessing.
+- Corrections book the difference to the previous booking, keeping event history consistent. Remaining weight never goes below zero.
+- Notifications are deduplicated by alert key across restarts in the database. One message per check and channel lists all new alerts to avoid bursts. Delivery is tracked per channel, so a channel that failed gets the alerts on the next check. Webhook targets are admin-controlled; there is no private-network blocklist because self-hosted targets such as ntfy or Home Assistant usually live in the LAN.
+- SMTP and MQTT output settings come from the environment, not the UI, so their credentials never pass through the browser or backups.
+- Home Assistant output is publish-only and opt-in. Sensors use retained messages so Home Assistant restarts keep values.
+- Accessibility is checked with axe-core for WCAG 2.1 A/AA on nine pages in light and dark mode in a disposable demo; the language toggle name now includes its visible text. Manual screenshots come from the same test to stay current.
+
+## Connection modes
+
+- Every printer chooses local or read-only Bambu Cloud. Local stays the default because it is fastest, works offline and is the only mode that can download print files for automatic usage booking.
+- Cloud mode keeps Bambu Handy and remote access working and needs no Developer Mode. It uses one MQTT connection per account instead of one per printer, a pushall at most every five minutes per printer and exponential backoff, to stay well below what the official apps cause and to reduce the risk of Bambu throttling the account.
+- Cloud mode never sends control commands. The only published message is the pushall status request, enforced in one function and covered by a test.
+- The Bambu Cloud API is not documented. Endpoints follow established open-source integrations. The China hosts and the token refresh endpoint could not be confirmed publicly; hosts are overridable by environment, and a failed renewal falls back to asking the user to sign in again.
+- The client identifies itself honestly (User-Agent "Spulenheld") and does not imitate browsers or work around bot protection. If Bambu blocks it, the UI says so and Spulenheld waits.
+- App-based two-factor login (`loginType=tfa`) is not supported yet; the UI says so instead of failing silently.
+- The password is passed to Bambu once and never stored. Only encrypted tokens are kept, like the LAN access codes; backups contain them in that encrypted form, readable only with the same SECRET_KEY.
+- Local and cloud share one report path (`ingest.receive` → `reports.apply_report`), so slots, jobs and alerts behave the same in both modes.
+- The migration adds the printer columns with plain ADD COLUMN instead of a batch table rebuild, because SQLite cannot drop the referenced printers table while foreign keys are enforced.
+- Restores of older backups fill columns that did not exist yet with their defaults, so pre-cloud backups restore as local printers.
+- Only version 1 backups may lack the tables added after the first release. Version 2 backups list every table, so a missing one means a truncated or edited file; restoring it would empty that table, so the backup is refused before anything is deleted.
+- Local mode keeps requesting pushall on every reconnect; the throttle applies to the cloud only, where Bambu's servers are shared.
+
+## Filament catalog
+
+- The Open Filament Database is the primary source: MIT licensed, rebuilt daily, about 180 brands and 25,000 spool sizes, stable UUID-based ids, and an official export in Spoolman's format. SpoolmanDB (MIT, about 90 brands) uses the same format and fills in manufacturers OFD lacks. Using the shared format keeps one parser and lets users point CATALOG_URLS at any compatible mirror.
+- Spoolman's export is used instead of OFD's richer nested API because it is one file per source, already flattened to purchasable spools and documented for third-party consumers.
+- The catalog is a local mirror, not a live lookup, so search is fast, works when the source is down and leaks no search terms to third parties.
+- Picking an entry creates a normal brand and filament the user owns and can edit. Products remember the catalog reference to avoid duplicates; they are not updated when the catalog changes, so user edits are never overwritten.
+- Duplicates across sources are avoided per manufacturer instead of per spool, because the sources spell names differently ("PLA Matte Azure" versus "Azure") and fuzzy matching would merge different products.
+- Entries are picked by their source reference, not the database id, and the mirror is upserted instead of replaced. A refresh between search and click can then neither swap the picked spool nor silently pick another one.
+- Identical spools listed under several ids become one entry with aliases. The smallest id wins so the choice is stable across feed reorderings, and products keep matching through the aliases.
+- Empty, invalid or sharply shrunken feeds are treated as failures. An upstream rebuild must not wipe the catalog for a day; a deliberate shrink needs an admin and force.
+- Redirects are followed manually: urllib would otherwise accept plain HTTP targets and read redirect bodies without a limit.
+- The spool form is locked while a pick is applied instead of merging late results, because the window is short and a lock cannot leave a half-applied form.
+- Readers do not see catalog URLs or error texts, since a private mirror URL may carry a token.
+- The UI credits both sources, as OFD asks of users of its data.
+- Spools no longer require an existing filament before the form opens, since the catalog can create one. Manual creation stays available from the picker.
+
+## Printer catalog
+
+- There is no open printer database comparable to the Open Filament Database. The OrcaSlicer profile library lists about 450 FDM printers of about 70 manufacturers, is maintained by vendors and community, carries a cover picture for each model and, for Bambu Lab, the device code discovery reports. PrusaSlicer and Cura profiles were considered: PrusaSlicer covers fewer vendors, Cura has no pictures.
+- The library is AGPL-3.0. Spulenheld does not bundle its data or pictures; each installation downloads them from GitHub and the UI credits the source and license.
+- Pictures are fetched on first view and kept in the database instead of loading every picture on refresh (about 15 MB) or letting browsers load them from GitHub, which would leak which models a user looks at and break offline use.
+- The whole list is sent to the client at once: a few hundred rows, so grouping and search stay instant and need no further endpoints.
+- Series are derived from model names because the library has no series field. The heuristic yields the Bambu A, P, X and H series and sensible families elsewhere; odd cases (Anycubic "i3 Mega S" → i) only affect grouping, search still finds them.
+- All manufacturers can be added now, as printers without a connection, so the inventory is complete before protocols for Prusa, Klipper and others exist. A placeholder serial keeps the existing schema; making the column nullable would rebuild `printers` on SQLite, which fails while AMS units reference it.
+
+
+## Costs
+
+- History is reconstructed from the event log instead of a daily snapshot table. Every weight change already writes an event with the remaining weight, so the past is available from day one, there is no background job that can miss a day, and backups carry the history automatically.
+- The price per gram is frozen into each event. Without it, raising a spool's price would retroactively make every past print more expensive. Old events fall back to the current price, which is the best available guess.
+- Consumption is the net weight change between events, including rises. Counting only drops would add every wrong booking twice once it is corrected, and AMS estimates that wobble up and down would inflate usage.
+- Job costs use the booked grams, not weight deltas, so the number matches the grams shown on the job. The daily chart also counts manual weighings, which belong to no job.
+- Energy is an estimate from an average power draw per printer and the print duration. Reading a smart plug through Home Assistant would be exact but needs a read API and per-printer mapping; the estimate covers the common case without new integrations.
+- Purchases fall into the month of the purchase date, else the spool's first event. Deleted spools drop out of purchases because their price is gone with the row.
+- Charts are hand-written SVG instead of a chart library. Four simple forms do not justify roughly 100 kB of JavaScript, and own SVG follows the theme variables without adapters.
+- The browser sends its time zone so a print at 00:30 lands on the right day; the server falls back to TZ and UTC.
+- Energy costs follow the current electricity price and power draw. Both are rough estimates entered once; recalculating the past when a user corrects them is more useful than freezing a first guess.
+- A job keeps the price of its first booking; corrections change grams, not the price. A weight drop is priced with the price before the event, so saving a new price together with a new weight does not reprice filament that was bought earlier.
+- The ledger is cached per database, change version, newest event and price set. The page refreshes every minute and Home Assistant asks on each publish, while the full event scan only needs to run after a change.
+- Net-negative days (a correction larger than that day's use) draw as empty bars but stay in the totals, so the totals match the real weight loss.
+- The first AMS estimate of a spool is a calibration, not consumption: a newly detected RFID spool starts at its net weight and the next report sets the real fill level. Later estimates count, so installations that rely on AMS levels instead of print files still see their usage.

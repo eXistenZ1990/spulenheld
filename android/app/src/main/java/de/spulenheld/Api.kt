@@ -67,7 +67,8 @@ data class Bay(val id: Int, val index: Int, val active: Boolean, val report: Rep
     fun occupied() = spool != null || !report.material.isNullOrEmpty() || !report.uuid.isNullOrEmpty() || !report.profile.isNullOrEmpty()
 }
 data class Ams(val id: Int, val kind: String, val index: Int, val humidity: Double?, val temp: Double?, val slots: List<Bay>)
-data class Printer(val id: Int, val name: String, val status: String, val units: List<Ams>)
+// connection is null in snapshots cached by older app versions.
+data class Printer(val id: Int, val name: String, val status: String, val units: List<Ams>, val connection: String? = null)
 data class Devices(val printers: List<Printer> = emptyList(), val removed: List<Int> = emptyList())
 data class Need(val id: Int, val need: Int)
 data class Limits(val humidity: Int = 4)

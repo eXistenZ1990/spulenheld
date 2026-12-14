@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import {
@@ -11,6 +11,21 @@ import {
 } from "lucide-react";
 import { t, api, lookup, place, title, type Inventory, type Row } from "./data";
 import { Button } from "./ui/button";
+import { Jobs } from "./Jobs";
+import {
+  ModelPicture,
+  PrinterPicker,
+  byCode,
+  printerCatalogQuery,
+  type PrinterModel,
+} from "./PrinterCatalog";
+import {
+  CloudAccount,
+  ModeChoice,
+  cloudProblem,
+  type CloudState,
+  type Connection,
+} from "./CloudSetup";
 
 type Slot = {
   id: number;
@@ -37,12 +52,20 @@ type Device = {
   id: number;
   name: string;
   model: string;
+  catalog_ref: string | null;
+  catalog_id: number | null;
+  catalog_model: string | null;
   serial: string;
   host: string;
   extruders: number;
+  watts: number | null;
   verify: boolean;
   use_remain: boolean;
+  files: boolean;
   status: string;
+  connection: Connection;
+  account_id: number | null;
+  cloud: CloudState | null;
   fingerprint: string | null;
   units: Unit[];
 };
@@ -71,6 +94,7 @@ export function useLive(enabled: boolean) {
         client.invalidateQueries({ queryKey: ["inventory"] });
         client.invalidateQueries({ queryKey: ["overview"] });
         client.invalidateQueries({ queryKey: ["events"] });
+        client.invalidateQueries({ queryKey: ["jobs"] });
       };
       socket.onclose = (e) => {
         if (!done) {
@@ -123,13 +147,81 @@ function Wizard({
       serial: "",
       host: "",
       extruders: 1,
+      watts: null as number | null,
       verify: true,
       use_remain: false,
+      files: true,
+      connection: "local" as Connection,
+      account_id: null as number | null,
+      catalog_ref: null as string | null,
     },
     ...printer,
     code: "",
     reset: false,
   });
+  const [step, setStep] = useState<"catalog" | "form">(
+    printer ? "form" : "catalog",
+  );
+  // Manual entry hides any catalog model, also one inferred from the device.
+  const [manual, setManual] = useState(false);
+  // A model the user picked or typed is kept when a device is chosen later.
+  const [explicit, setExplicit] = useState(!!printer?.catalog_ref);
+  // A name the user typed is kept; filled-in names follow the device or model.
+  const [named, setNamed] = useState(!!printer);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shownStep = useRef(step);
+  useEffect(() => {
+    // The clicked control disappears with the step; move focus along.
+    if (shownStep.current !== step) heading.current?.focus();
+    shownStep.current = step;
+  }, [step]);
+  const catalog = useQuery(printerCatalogQuery);
+  const models = catalog.data?.models ?? [];
+  const inferred =
+    printer && !form.catalog_ref && form.model === printer.model
+      ? models.find((m) => m.id === printer.catalog_id)
+      : undefined;
+  const chosen = manual
+    ? undefined
+    : (models.find((m) => m.ref === form.catalog_ref) ?? inferred);
+  // Other vendors have no protocol here yet: they are added unconnected.
+  const fixed = !!chosen && !chosen.connectable;
+  const cloud = form.connection === "cloud";
+  const none = form.connection === "none";
+  // The serial of a connected printer is fixed; unconnected ones get a real one.
+  const serialFixed = !!printer && printer.connection !== "none";
+  const choose = (m: PrinterModel) => {
+    setManual(false);
+    setExplicit(true);
+    set((f) => ({
+      ...f,
+      model: m.full_name,
+      catalog_ref: m.ref,
+      name: named ? f.name : m.full_name,
+      connection: !m.connectable
+        ? "none"
+        : f.connection === "none" && !printer
+          ? "local"
+          : f.connection,
+    }));
+    setStep("form");
+  };
+  // Discovery and cloud report Bambu device codes such as "C12".
+  const recognise = (code: string) => {
+    const known = byCode(models, code);
+    return { model: known?.full_name ?? code, catalog_ref: known?.ref ?? null };
+  };
+  /** Model fields for a newly selected device, unless the user chose one. */
+  const fromDevice = (code: string) => {
+    if (explicit && form.model)
+      return { model: form.model, catalog_ref: form.catalog_ref };
+    const found = recognise(code);
+    // Filled in from this device: the next device may replace it again.
+    setExplicit(false);
+    // A recognised device shows its catalog model even after manual entry.
+    if (found.catalog_ref) setManual(false);
+    return found;
+  };
   const scan = useMutation({
     mutationFn: async (): Promise<
       Pick<Device, "host" | "name" | "serial" | "model">[]
@@ -143,10 +235,15 @@ function Wizard({
         serial,
         host,
         extruders,
+        watts,
         code,
         verify,
         use_remain,
+        files,
         reset,
+        connection,
+        account_id,
+        catalog_ref,
       } = form;
       return api(
         printer ? "printers/" + printer.id : "printers",
@@ -157,15 +254,42 @@ function Wizard({
           serial,
           host,
           extruders: Number(extruders),
+          watts: watts === null || String(watts) === "" ? null : Number(watts),
           code,
           verify,
           use_remain,
+          files,
           reset,
+          connection,
+          catalog_ref,
+          account_id: connection === "cloud" ? account_id : null,
         },
       );
     },
     onSuccess: close,
   });
+  if (step === "catalog" && catalog.data?.enabled !== false)
+    return (
+      <div className="grid gap-3">
+        <h1 ref={heading} tabIndex={-1}>
+          {printer ? t("edit") : t("addPrinter")}
+        </h1>
+        <PrinterPicker
+          connectableOnly={serialFixed}
+          onPick={choose}
+          onManual={() => {
+            setManual(true);
+            set((f) => ({ ...f, catalog_ref: null }));
+            setStep("form");
+          }}
+        />
+        <div>
+          <Button type="button" variant="secondary" onClick={close}>
+            {t("cancel")}
+          </Button>
+        </div>
+      </div>
+    );
   return (
     <form
       className="panel editor"
@@ -174,10 +298,98 @@ function Wizard({
         save.mutate();
       }}
     >
-      <h2>{printer ? t("edit") : t("addPrinter")}</h2>
-      <p>{t("guide")}</p>
-      <p>{t("where")}</p>
+      <h2 ref={heading} tabIndex={-1}>
+        {printer ? t("edit") : t("addPrinter")}
+      </h2>
+      {chosen && (
+        <div className="chosen-model">
+          <ModelPicture
+            key={chosen.ref}
+            id={chosen.id}
+            modelRef={chosen.ref}
+            size={72}
+          />
+          <div className="grow">
+            <strong>{chosen.full_name}</strong>
+            <small>{chosen.manufacturer}</small>
+          </div>
+          {catalog.data?.enabled && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setStep("catalog")}
+            >
+              {t("printerCatalogChange")}
+            </Button>
+          )}
+          {/* Also reachable while the catalog is switched off. */}
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              setManual(true);
+              set((f) => ({ ...f, catalog_ref: null }));
+            }}
+          >
+            {t("printerCatalogEnterManually")}
+          </Button>
+        </div>
+      )}
+      {!chosen && catalog.data?.enabled && (
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => setStep("catalog")}
+        >
+          {t("printerCatalogTitle")}
+        </Button>
+      )}
+      {fixed ? (
+        <p>{t("printerCatalogUnconnectable")}</p>
+      ) : (
+        <ModeChoice
+          value={form.connection}
+          allowNone={!printer || printer.connection === "none"}
+          onChange={(connection) =>
+            // Cloud printers store verify/files off; restore safe local defaults.
+            set({
+              ...form,
+              connection,
+              ...(connection === "local" ? { verify: true, files: true } : {}),
+            })
+          }
+        />
+      )}
+      {none ? null : cloud ? (
+        <CloudAccount
+          accountId={form.account_id}
+          onAccount={(account_id) =>
+            set((f) => ({
+              ...f,
+              account_id,
+              // A serial picked from another account must not be saved here.
+              serial: serialFixed ? f.serial : "",
+            }))
+          }
+          onDevice={(d) => {
+            const fields = fromDevice(d.model);
+            set((f) => ({
+              ...f,
+              // The serial of an existing printer cannot change.
+              serial: serialFixed ? f.serial : d.serial,
+              name: named ? f.name : d.name,
+              ...fields,
+            }));
+          }}
+        />
+      ) : (
+        <>
+          <p>{t("guide")}</p>
+          <p>{t("where")}</p>
+        </>
+      )}
       {!printer &&
+        form.connection === "local" &&
         (discovery ? (
           <>
             <Button
@@ -194,7 +406,14 @@ function Wizard({
                 variant="secondary"
                 key={d.serial}
                 type="button"
-                onClick={() => set({ ...form, ...d })}
+                onClick={() =>
+                  set({
+                    ...form,
+                    ...d,
+                    name: named ? form.name : d.name,
+                    ...fromDevice(d.model),
+                  })
+                }
               >
                 {d.name} · {d.host}
               </Button>
@@ -206,39 +425,68 @@ function Wizard({
           <p>{t("noDiscovery")}</p>
         ))}
       <div className="pair">
-        {(
-          ["name", "model", "host", "serial", "extruders", "code"] as const
-        ).map((key) => (
-          <label key={key}>
-            {t(key)}
-            <input
-              readOnly={key === "serial" && !!printer}
-              type={
-                key === "code"
-                  ? "password"
-                  : key === "extruders"
-                    ? "number"
-                    : "text"
-              }
-              autoComplete={key === "code" ? "new-password" : "off"}
-              required={
-                key !== "code" ||
-                !printer ||
-                form.reset ||
-                form.host !== printer.host ||
-                (printer.verify && !form.verify)
-              }
-              placeholder={key === "code" && printer ? t("keep") : ""}
-              value={form[key]}
-              onChange={(e) => set({ ...form, [key]: e.target.value })}
-            />
-          </label>
-        ))}
+        {(["name", "model", "host", "serial", "extruders", "code"] as const)
+          .filter((key) => !(key === "model" && chosen))
+          .filter((key) =>
+            none
+              ? key === "name" || key === "model"
+              : !cloud || (key !== "host" && key !== "code"),
+          )
+          .map((key) => (
+            <label key={key}>
+              {t(key)}
+              <input
+                readOnly={key === "serial" && serialFixed}
+                type={
+                  key === "code"
+                    ? "password"
+                    : key === "extruders"
+                      ? "number"
+                      : "text"
+                }
+                autoComplete={key === "code" ? "new-password" : "off"}
+                required={
+                  key !== "code" ||
+                  !printer ||
+                  form.reset ||
+                  form.host !== printer.host ||
+                  form.connection !== printer.connection ||
+                  (printer.verify && !form.verify)
+                }
+                placeholder={key === "code" && printer ? t("keep") : ""}
+                value={form[key]}
+                onChange={(e) => {
+                  // Clearing a field hands it back to the device.
+                  if (key === "model") setExplicit(!!e.target.value);
+                  if (key === "name") setNamed(!!e.target.value);
+                  set({ ...form, [key]: e.target.value });
+                }}
+              />
+            </label>
+          ))}
       </div>
-      {printer && <p>{t("changeCode")}</p>}
-      {(["use_remain", "verify", "reset"] as const).map(
+      <label>
+        {t("watts")}
+        <input
+          type="number"
+          min={0}
+          max={5000}
+          value={form.watts ?? ""}
+          onChange={(e) =>
+            set({
+              ...form,
+              watts: e.target.value === "" ? null : Number(e.target.value),
+            })
+          }
+        />
+      </label>
+      {printer && form.connection === "local" && <p>{t("changeCode")}</p>}
+      {cloud && <p>{t("cloudNoFiles")}</p>}
+      {(["use_remain", "files", "verify", "reset"] as const).map(
         (k) =>
-          (printer || k !== "reset") && (
+          !none &&
+          (printer || k !== "reset") &&
+          (!cloud || k === "use_remain") && (
             <label className="check" key={k}>
               <input
                 type="checkbox"
@@ -249,13 +497,17 @@ function Wizard({
             </label>
           ),
       )}
-      {!form.verify && <p role="alert">{t("insecure")}</p>}
-      {printer?.fingerprint && (
+      {form.connection === "local" && !form.verify && (
+        <p role="alert">{t("insecure")}</p>
+      )}
+      {form.connection === "local" && printer?.fingerprint && (
         <p className="break-all">SHA-256 · {printer.fingerprint}</p>
       )}
       {save.error && <p role="alert">{save.error.message}</p>}
       <div className="flex gap-2">
-        <Button disabled={save.isPending}>{t("save")}</Button>
+        <Button disabled={save.isPending || (cloud && !form.account_id)}>
+          {t("save")}
+        </Button>
         <Button type="button" variant="secondary" onClick={close}>
           {t("cancel")}
         </Button>
@@ -451,20 +703,34 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
       {printers.map((p) => (
         <article className="panel device" key={p.id}>
           <div className="flex gap-3 items-center flex-wrap">
-            <Printer />
+            <ModelPicture
+              key={p.catalog_model}
+              id={p.catalog_id}
+              modelRef={p.catalog_model}
+              size={64}
+            />
             <div className="grow">
               <h2>{p.name}</h2>
               <p>
-                {p.model} · {p.host}
+                {p.model} ·{" "}
+                {p.connection === "none"
+                  ? t("unconnected")
+                  : p.connection === "cloud"
+                    ? t("cloudVia")
+                    : p.host}
               </p>
             </div>
-            <b className="flex items-center gap-2">
-              <Radio
-                size={18}
-                color={p.status === "online" ? "var(--accent)" : "currentColor"}
-              />
-              {t(p.status)}
-            </b>
+            {p.connection !== "none" && (
+              <b className="flex items-center gap-2">
+                <Radio
+                  size={18}
+                  color={
+                    p.status === "online" ? "var(--accent)" : "currentColor"
+                  }
+                />
+                {t(p.status)}
+              </b>
+            )}
             {admin && (
               <>
                 <Button variant="secondary" onClick={() => edit(p)}>
@@ -482,7 +748,12 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
               </>
             )}
           </div>
-          {!p.units.length && <p>{t("noUnit")}</p>}
+          {cloudProblem(p.cloud) && <p role="alert">{cloudProblem(p.cloud)}</p>}
+          {p.connection === "none" ? (
+            <p>{t("unconnectedNote")}</p>
+          ) : (
+            !p.units.length && <p>{t("noUnit")}</p>
+          )}
           {p.units.map((u) => {
             const chosen = u.slots.find(
               (s) =>
@@ -592,6 +863,9 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
               </section>
             );
           })}
+          {p.connection !== "none" && (
+            <Jobs printer={p.id} data={data} write={write} />
+          )}
         </article>
       ))}
     </div>

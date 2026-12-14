@@ -1,6 +1,6 @@
 # Spulenheld
 
-Selbst gehostete Verwaltung für 3D-Druckfilament. Spulenheld verwaltet Marken, Filamente, Lagerorte und Spulen. Bambu-Lab-Drucker lassen sich optional im lokalen Netzwerk anbinden. Die Weboberfläche ist als PWA installierbar. Eine native [Android-App](android/README.md) scannt QR-Codes und NFC-Tags und arbeitet offline.
+Selbst gehostete Verwaltung für 3D-Druckfilament. Spulenheld verwaltet Marken, Filamente, Lagerorte und Spulen. Bambu-Lab-Drucker lassen sich optional im lokalen Netzwerk anbinden. Die Weboberfläche ist als PWA installierbar. Eine native [Android-App](android/README.md) scannt QR-Codes und NFC-Tags und arbeitet offline. Das [Benutzerhandbuch](docs/HANDBUCH.md) erklärt alle Funktionen mit Bildern.
 
 ## Installation
 
@@ -49,13 +49,25 @@ Admins können unter **Daten & Sicherung** eine Sicherung erstellen, herunterlad
 
 Die Sicherung enthält die Anwendungsdaten der SQLite- oder PostgreSQL-Datenbank sowie lokale Dateien aus /data/uploads. Extern verlinkte Bilder werden nicht heruntergeladen. Die .shb-Datei und den ursprünglichen SECRET_KEY getrennt außerhalb des Servers aufbewahren. Bei automatisch erzeugtem Schlüssel die Datei /data/.secret separat sichern. Ohne den passenden Schlüssel können die Daten nicht entschlüsselt werden.
 
-Für einen Umzug die gleiche Spulenheld-Version mit demselben Schlüssel starten und ein temporäres Admin-Konto einrichten. Die Datei hochladen und den Austausch bestätigen. Spulenheld legt zuvor eine weitere Sicherung an. Nach der Wiederherstellung mit den Kontodaten aus der Sicherung erneut anmelden. Sitzungen und API-Tokens werden verworfen. Während der Wiederherstellung keine parallelen Änderungen vornehmen.
+Für einen Umzug die gleiche Spulenheld-Version mit demselben Schlüssel starten und ein temporäres Admin-Konto einrichten. Die Datei hochladen und den Austausch bestätigen. Spulenheld prüft die Datei vorab und lehnt unvollständige Sicherungen ab, ohne etwas zu ändern. Vor dem Austausch legt es eine weitere Sicherung an. Nach der Wiederherstellung mit den Kontodaten aus der Sicherung erneut anmelden. Sitzungen und API-Tokens werden verworfen. Während der Wiederherstellung keine parallelen Änderungen vornehmen.
 
 ## Betrieb
 
 SQLite liegt in /data/spulenheld.db im Docker-Volume. Vor einem Update den Dienst mit `docker compose stop` anhalten, die Datei mit `docker compose cp spulenheld:/data/spulenheld.db ./backup.db` unter einem freien Dateinamen sichern und außerhalb des Projekts aufbewahren. Anschließend den neuen Code bereitstellen und den Installationsbefehl wiederholen. Alembic migriert beim Start. Zum Wiederherstellen bei gestopptem Container die gesicherte Datei in Gegenrichtung kopieren. `docker compose down -v` löscht den Bestand.
 
 Alternativ DATABASE_URL in .env auf eine erreichbare PostgreSQL-Datenbank setzen, etwa `postgresql+psycopg://user:password@db:5432/spulenheld`. Der Wechsel kopiert keine Daten. PostgreSQL separat sichern. Weitere Variablen stehen in .env.example.
+
+## Filament-Katalog
+
+Beim Anlegen einer Spule lässt sich Hersteller und Filament aus einem Katalog mit über 26.000 Spulen von mehr als 180 Herstellern wählen. Spulenheld legt dabei Marke und Filament im eigenen Bestand an oder verwendet sie wieder und übernimmt Nettogewicht, Leergewicht, Farbe, Dichte und Temperaturen. Filamente lassen sich weiterhin manuell anlegen.
+
+Die Daten stammen aus der [Open Filament Database](https://openfilamentdatabase.org) (MIT, täglich neu gebaut) und ergänzend aus [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) (MIT) für Hersteller, die dort fehlen. Spulenheld lädt beide im Spoolman-Format alle CATALOG_HOURS Stunden (Standard 24, 0 schaltet den Abgleich ab). Admins können im Spulenformular sofort aktualisieren. CATALOG_URLS ersetzt die Quellen durch eine kommagetrennte Liste von HTTPS-Adressen im selben Format. Ein leerer Wert blendet den Katalog aus, ohne den gespeicherten Stand zu löschen. Fällt eine Quelle aus, liefert sie keine gültigen Einträge oder schrumpft sie auf weniger als die Hälfte, bleiben ihre bisherigen Einträge erhalten. Einen gewollt starken Rückgang übernimmt ein Admin über `POST /api/v1/catalog/sync?force=true`. Der Katalog ist nicht Teil der Sicherungen, weil er jederzeit neu geladen wird. Ohne Internetzugang bleibt er leer.
+
+## Drucker-Katalog
+
+Beim Hinzufügen eines Druckers wählst du zuerst den Hersteller, dann die Serie (bei Bambu Lab A, P, X und H) und dann das Modell mit Bild. Die Suche findet Modelle über alle Hersteller. Der Katalog umfasst rund 450 FDM-Drucker von etwa 70 Herstellern aus den Druckerprofilen von [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) (AGPL-3.0). Spulenheld lädt die Liste alle CATALOG_HOURS Stunden. Die Bilder holt es beim ersten Anzeigen und speichert sie. PRINTER_CATALOG_REPO wählt ein anderes Repository im Format `owner/name@branch`; ein leerer Wert schaltet den Katalog ab, dann wird der Drucker wie bisher von Hand eingegeben.
+
+Verbinden lassen sich bisher nur Bambu-Lab-Drucker. Drucker anderer Hersteller werden **ohne Verbindung** angelegt: mit Name, Modell und Bild, aber ohne Status, AMS und Verbrauch. Auch ein Bambu-Drucker lässt sich zuerst ohne Verbindung erfassen und später lokal oder über die Cloud verbinden. Bestehende Bambu-Drucker bekommen ihr Bild automatisch über den gemeldeten Modellcode.
 
 ## API und Entwicklung
 
@@ -84,6 +96,22 @@ Für den Betrieb SECRET_KEY in .env auf einen dauerhaft gespeicherten zufällige
 ### Demo
 
 Auf einer frischen getrennten Installation startet `docker compose --profile demo up --build` die App, Mosquitto mit TLS und einen P1S-Simulator. Für eine vorhandene Installation die [Anleitung mit getrenntem Volume und CLI](simulator/README.md) verwenden.
+
+## Druckaufträge und Verbrauch
+
+Spulenheld erfasst jeden Druck verbundener Drucker. Nach dem Druckende liest es das vom Slicer berechnete Filamentgewicht aus der Druckdatei auf dem Drucker und zieht es von den genutzten Spulen ab. Abgebrochene Drucke werden anteilig nach Fortschritt gebucht. Der Zugriff erfolgt nur lesend per FTPS auf TCP 990 mit Zugangscode und dem beim ersten MQTT-Kontakt gespeicherten Zertifikat. Der Server muss den Drucker daher auch auf Port 990 erreichen. Ohne lesbare Daten markiert Spulenheld den Druck mit **Bitte prüfen**. Jede Buchung lässt sich unter **Drucker → Druckaufträge** korrigieren. Pro Drucker kann das Lesen der Druckdateien abgeschaltet werden.
+
+## Benachrichtigungen
+
+Admins legen unter **Daten & Sicherung → Benachrichtigungen** Kanäle für ntfy, Webhooks und E-Mail an. Neue Warnungen werden einmal gesendet, standardmäßig alle 60 Sekunden geprüft (NOTIFY_SECONDS, 0 schaltet ab). NOTIFY_LANGUAGE=en schreibt englische Nachrichten. Für E-Mail in .env SMTP_HOST, SMTP_FROM und bei Bedarf SMTP_USER und SMTP_PASSWORD setzen. SMTP_SECURITY ist starttls (Standard, Port 587), ssl (Port 465) oder none. Webhook- und ntfy-Adressen ruft der Server selbst auf. Nur vertrauenswürdige Ziele eintragen, Weiterleitungen werden nicht verfolgt. Tokens werden mit dem SECRET_KEY verschlüsselt gespeichert.
+
+## Zeitzone
+
+TZ (Standard Europe/Berlin) legt fest, welchem Kalendertag Druckkosten zugeordnet werden, etwa für die Home-Assistant-Sensoren. Die Kostenseite im Browser nutzt die Zeitzone des Browsers.
+
+## Home Assistant
+
+Mit HA_MQTT_HOST veröffentlicht Spulenheld Bestandswerte, die Druckkosten von heute und der letzten 30 Tage und je Spule das Restgewicht per MQTT mit Home-Assistant-Discovery. HA_MQTT_PORT (Standard 1883, mit HA_MQTT_TLS=1 8883), HA_MQTT_USER und HA_MQTT_PASSWORD passend zum Broker setzen, etwa dem Mosquitto-Add-on. HA_MQTT_TLS=1 prüft das Zertifikat gegen die System-CAs. HA_DISCOVERY_PREFIX ist standardmäßig homeassistant, HA_TOPIC spulenheld. Alle Nachrichten sind retained, der Status unter spulenheld/status zeigt online oder offline.
 
 ## Android-App
 

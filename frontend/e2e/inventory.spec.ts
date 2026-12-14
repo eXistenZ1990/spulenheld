@@ -13,6 +13,21 @@ test("set up a fresh test installation, create and move a spool", async ({
   await page.getByLabel("Benutzername").fill("browser-test");
   await page.getByLabel("Passwort").fill(randomUUID());
   await click("Admin-Konto erstellen");
+  // The first spool comes from the catalog before any filament exists.
+  // The fresh instance downloads the catalog first, which needs internet.
+  test.setTimeout(180_000);
+  await page.getByRole("navigation").getByText("Spulen").click();
+  await click("Spule anlegen");
+  const catalogSearch = page.getByLabel("Filament suchen");
+  await expect(catalogSearch).toBeVisible({ timeout: 120_000 });
+  await catalogSearch.fill("bambu pla basic");
+  await page
+    .getByRole("list", { name: "Treffer im Katalog" })
+    .getByRole("button")
+    .first()
+    .click();
+  await expect(page.getByRole("status")).toContainText("Übernommen");
+  await save();
   await click("Marken");
   await click("Marke anlegen");
   await page.getByLabel("Name").fill("TestBrand");
@@ -30,7 +45,9 @@ test("set up a fresh test installation, create and move a spool", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("navigation").getByText("Spulen").click();
   await click("Spule anlegen");
-  await page.getByLabel("Filament").selectOption({ index: 1 });
+  await page
+    .getByRole("combobox", { name: "Filament *", exact: true })
+    .selectOption({ index: 1 });
   await save();
   await click("Bearbeiten");
   await page.getByLabel("Lagerort").selectOption({ index: 1 });

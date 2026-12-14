@@ -13,6 +13,8 @@ admin = {"username": "admin", "password": "testing-only-123"}
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("PRINTER_WORKERS", "0")
     monkeypatch.setenv("BACKUP_HOURS", "0")
+    monkeypatch.setenv("NOTIFY_SECONDS", "0")
+    monkeypatch.setenv("CATALOG_HOURS", "0")
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("SECRET_KEY", "b" * 40)
     engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
@@ -284,3 +286,139 @@ def test_mobile_pairing_and_retry(client):
     client.post("logout")
     assert client.post("mobile/exchange", json={"code": second}).status_code == 401
     assert client.post("mobile/login", json=admin).json()["username"] == "admin"
+
+
+def test_restore_accepts_backups_without_newer_tables(client):
+    import json
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from app import backups
+
+    prepare_stock(client)
+    printer = {"name": "Old", "host": "p.local", "serial": "OLD1", "model": "X1C"}
+    assert (
+        client.post("printers", json=dict(printer, code="12345678")).status_code == 201
+    )
+    name = client.post("backups").json()["name"]
+    raw = client.get("backups/" + name).content
+    with ZipFile(BytesIO(backups.cipher().decrypt(raw))) as archive:
+        obj = json.loads(archive.read("database.json"))
+    obj["version"] = 1  # made before these tables existed
+    for table in ("jobs", "channels", "notices", "cloud_accounts"):
+        obj["tables"].pop(table)
+    for row in obj["tables"]["printers"]:
+        del row["connection"], row["account_id"]
+    buf = BytesIO()
+    with ZipFile(buf, "w") as archive:
+        archive.writestr("database.json", json.dumps(obj))
+    older = backups.cipher().encrypt(buf.getvalue())
+    headers = {"Content-Type": "application/octet-stream"}
+    assert client.post("restore", content=older, headers=headers).status_code == 200
+    client.post("login", json=admin)
+    assert client.get("spools/1").json()["remaining"] == 50
+    restored = client.get("printers").json()["printers"]
+    assert [(p["serial"], p["connection"]) for p in restored] == [("OLD1", "local")]
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda tables: tables.pop("spools"),
+        lambda tables: tables.pop("products"),
+        lambda tables: tables.update(spools={"id": 1}),
+        lambda tables: tables.update(spools=["not a row"]),
+        lambda tables: tables.update(users=[]),
+        # Current backups list every table, also the newer ones.
+        lambda tables: tables.pop("jobs"),
+    ],
+)
+def test_restore_refuses_damaged_backups_and_keeps_data(client, damage):
+    import json
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from app import backups
+
+    prepare_stock(client)
+    raw = client.get("backups/" + client.post("backups").json()["name"]).content
+    with ZipFile(BytesIO(backups.cipher().decrypt(raw))) as archive:
+        obj = json.loads(archive.read("database.json"))
+    damage(obj["tables"])
+    buf = BytesIO()
+    with ZipFile(buf, "w") as archive:
+        archive.writestr("database.json", json.dumps(obj))
+    broken = backups.cipher().encrypt(buf.getvalue())
+    headers = {"Content-Type": "application/octet-stream"}
+    assert client.post("restore", content=broken, headers=headers).status_code == 422
+    assert client.get("spools/1").json()["remaining"] == 50
+
+
+def test_trimmed_unconnected_printers_stay_unconnected(client):
+    import json
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from app import backups
+
+    body = {"name": "Prusa", "model": "Prusa MK4S", "connection": "none"}
+    assert client.post("printers", json=body).status_code == 201
+    raw = client.get("backups/" + client.post("backups").json()["name"]).content
+    with ZipFile(BytesIO(backups.cipher().decrypt(raw))) as archive:
+        obj = json.loads(archive.read("database.json"))
+    for row in obj["tables"]["printers"]:
+        del row["connection"]
+    buf = BytesIO()
+    with ZipFile(buf, "w") as archive:
+        archive.writestr("database.json", json.dumps(obj))
+    trimmed = backups.cipher().encrypt(buf.getvalue())
+    headers = {"Content-Type": "application/octet-stream"}
+    assert client.post("restore", content=trimmed, headers=headers).status_code == 200
+    client.post("login", json=admin)
+    printer = client.get("printers").json()["printers"][0]
+    assert (printer["connection"], printer["serial"]) == ("none", "")
+
+
+def test_new_printers_get_fresh_revisions_and_ignore_stale_reports(client, monkeypatch):
+    from sqlalchemy import select
+
+    from app import ingest
+    from app import models as m
+    from app.db import database
+    from app.main import app
+
+    body = {"name": "Prusa", "model": "Prusa MK4S", "connection": "none"}
+    assert client.post("printers", json=body).status_code == 201
+    db = next(app.dependency_overrides[database]())
+    printer = db.scalar(select(m.Printer))
+    assert printer.revision > 1
+    monkeypatch.setattr(ingest, "engine", db.get_bind())
+    with pytest.raises(ingest.Superseded):
+        ingest.set_status(printer.id, printer.revision, "online")
+
+
+def test_restore_keeps_values_when_rows_have_different_columns(client):
+    import json
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from app import backups
+
+    local = {"name": "A", "host": "a.local", "serial": "A1", "model": "X1C"}
+    assert client.post("printers", json=dict(local, code="12345678")).status_code == 201
+    body = {"name": "B", "model": "Prusa MK4S", "connection": "none"}
+    assert client.post("printers", json=body).status_code == 201
+    raw = client.get("backups/" + client.post("backups").json()["name"]).content
+    with ZipFile(BytesIO(backups.cipher().decrypt(raw))) as archive:
+        obj = json.loads(archive.read("database.json"))
+    first = obj["tables"]["printers"][0]
+    del first["connection"], first["catalog_ref"]
+    buf = BytesIO()
+    with ZipFile(buf, "w") as archive:
+        archive.writestr("database.json", json.dumps(obj))
+    mixed = backups.cipher().encrypt(buf.getvalue())
+    headers = {"Content-Type": "application/octet-stream"}
+    assert client.post("restore", content=mixed, headers=headers).status_code == 200
+    client.post("login", json=admin)
+    restored = client.get("printers").json()["printers"]
+    assert [p["connection"] for p in restored] == ["local", "none"]

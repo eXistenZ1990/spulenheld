@@ -20,7 +20,7 @@ it("subtracts the selected brand tare and rejects a negative result", () => {
       </QueryClientProvider>
     </MemoryRouter>,
   );
-  fireEvent.change(screen.getByLabelText(/Filament/), {
+  fireEvent.change(screen.getByLabelText("Filament *"), {
     target: { value: "1" },
   });
   const gross = screen.getByLabelText(/Bruttogewicht/);

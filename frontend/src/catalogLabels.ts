@@ -1,0 +1,28 @@
+// German|English labels for the filament catalog picker.
+export const catalogLabels = {
+  catalogTitle:
+    "Aus dem Filament-Katalog wählen|Choose from the filament catalog",
+  catalogManual:
+    "Nicht dabei? Filament manuell anlegen|Not listed? Add a filament manually",
+  catalogMaker: "Hersteller|Manufacturer",
+  catalogAllMakers: "Alle Hersteller|All manufacturers",
+  catalogSearch: "Filament suchen|Search filaments",
+  catalogHint: "z. B. PLA Matte Schwarz|e.g. PLA Matte Black",
+  catalogResults: "Treffer im Katalog|Catalog matches",
+  catalogMore:
+    "Weitere Treffer – Suche verfeinern|More matches – refine your search",
+  catalogPicked: "Übernommen|Selected",
+  catalogEmpty:
+    "Der Katalog ist noch nicht geladen. Filament manuell anlegen oder später erneut versuchen.|The catalog has not been loaded yet. Add a filament manually or try again later.",
+  catalogEntries: "Filamente|filaments",
+  catalogSource: "Daten|Data",
+  catalogSynced: "Stand|Updated",
+  catalogRefresh: "Jetzt aktualisieren|Update now",
+  catalogFailed: "Letzte Aktualisierung fehlgeschlagen|Last update failed",
+  catalog_stale:
+    "Der Eintrag wurde inzwischen aktualisiert. Bitte erneut auswählen.|The entry has been updated in the meantime. Please choose again.",
+  catalog_disabled:
+    "Der Filament-Katalog ist abgeschaltet.|The filament catalog is turned off.",
+  catalog_busy:
+    "Der Katalog wird gerade aktualisiert.|The catalog is being updated.",
+};

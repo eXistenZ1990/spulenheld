@@ -1,0 +1,53 @@
+// German|English UI strings for the costs page.
+export const costLabels: Record<string, string> = {
+  costs: "Kosten|Costs",
+  costsIntro:
+    "Was dein Vorrat wert ist und was du verdruckst.|What your stock is worth and what you print away.",
+  valueNow: "Lagerwert jetzt|Stock value now",
+  spentRange: "Verdruckt im Zeitraum|Printed in period",
+  perDay: "Ø pro Tag|Avg. per day",
+  topJob: "Teuerster Druck|Most expensive print",
+  noTopJob: "Noch kein Druck mit Kosten|No print with costs yet",
+  valueHistory: "Lagerwert im Verlauf|Stock value over time",
+  dailyCosts: "Verdruckt|Printed away",
+  filament: "Filament|Filament",
+  energy: "Strom|Electricity",
+  failedCost: "davon Fehldrucke|thereof failed prints",
+  range7: "7 Tage|7 days",
+  range30: "30 Tage|30 days",
+  range90: "90 Tage|90 days",
+  range365: "1 Jahr|1 year",
+  range: "Zeitraum|Period",
+  bucket: "Gruppierung|Grouping",
+  bucketDay: "Tag|Day",
+  bucketWeek: "Woche|Week",
+  bucketMonth: "Monat|Month",
+  unpricedHint:
+    "{{count}} Spulen ohne Preis – der Wert ist unvollständig.|{{count}} spools without a price – the value is incomplete.",
+  unpricedGrams:
+    "{{grams}} g Verbrauch ohne Preis sind nicht eingerechnet.|{{grams}} g of usage without a price are not included.",
+  spentVsUsed: "Gekauft vs. verdruckt|Bought vs. printed",
+  spent: "Gekauft|Bought",
+  used: "Verdruckt|Printed",
+  breakdown: "Verbrauch nach|Usage by",
+  byMaterial: "Material|Material",
+  byProduct: "Filament|Filament",
+  byPrinter: "Drucker|Printer",
+  manualUse: "Manuell gebucht|Booked manually",
+  unknownProduct: "Gelöschte Spule|Deleted spool",
+  runway: "Reichweite|Runway",
+  runwayHint:
+    "Bei deinem Verbrauch der letzten 30 Tage.|At your usage pace of the last 30 days.",
+  runwayDays: "≈ {{days}} Tage|≈ {{days}} days",
+  noUsage:
+    "Im Zeitraum wurde nichts verbraucht.|Nothing was used in this period.",
+  kwhPrice: "Strompreis (€/kWh)|Electricity price (€/kWh)",
+  energyHint:
+    "Die Leistungsaufnahme stellst du je Drucker ein.|Set the power draw for each printer.",
+  watts: "Leistung beim Drucken (W)|Power while printing (W)",
+  asTable: "Als Tabelle anzeigen|Show as table",
+  dateColumn: "Datum|Date",
+  valueColumn: "Lagerwert|Stock value",
+  gramsColumn: "Verbrauch (g)|Usage (g)",
+  jobCostUnpriced: "teils ohne Preis|partly unpriced",
+};

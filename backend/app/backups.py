@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from . import reports
 from .auth import DB, Viewer
 from .db import Base, engine
-from .printers import admin
+from .printers import UNCONNECTED, admin
 
 router = APIRouter(tags=["Backups"])
 lock = RLock()
@@ -57,8 +57,28 @@ def encode(value):
     raise TypeError()
 
 
+# The catalogs mirror public data and are downloaded again.
+MIRRORED = (
+    "catalog",
+    "catalog_sources",
+    "printer_catalog",
+    "printer_catalog_sources",
+)
+
+
+# Version 1 backups predate these tables and may lack them. Version 2 backups
+# list every table, so any missing table means a truncated or edited file;
+# restoring it would empty that table.
+LATER = frozenset({"channels", "cloud_accounts", "jobs", "notices"})
+VERSION = 2
+
+
 def tables():
-    return [t for t in Base.metadata.sorted_tables if t.name != "credentials"]
+    return [
+        t
+        for t in Base.metadata.sorted_tables
+        if t.name != "credentials" and t.name not in MIRRORED
+    ]
 
 
 def save(db):
@@ -73,7 +93,7 @@ def save(db):
         with ZipFile(buf, "w", compression=ZIP_DEFLATED) as archive:
             archive.writestr(
                 "database.json",
-                json.dumps({"version": 1, "tables": data}, default=encode),
+                json.dumps({"version": VERSION, "tables": data}, default=encode),
             )
             for path in (root() / "uploads").rglob("*"):
                 if (
@@ -91,7 +111,8 @@ def save(db):
 
 def decode(table, row):
     for c in table.columns:
-        value = row[c.name]
+        # Backups from older versions lack newer columns; defaults fill them.
+        value = row.get(c.name)
         if value is None:
             continue
         if isinstance(c.type, LargeBinary):
@@ -102,8 +123,85 @@ def decode(table, row):
             row[c.name] = date.fromisoformat(value)
     if table.name == "printers":
         row["revision"] = time.time_ns() % 2000000000
+        # Unconnected printers only exist in backups with this column; keep
+        # a hand-trimmed row from becoming a local printer with a fake serial.
+        if "connection" not in row and str(row.get("serial")).startswith(UNCONNECTED):
+            row["connection"] = "none"
         row["status"] = "offline"
     return row
+
+
+def check(obj):
+    """Refuse truncated or foreign backups before anything is deleted."""
+    if not isinstance(obj, dict) or not isinstance(obj.get("tables"), dict):
+        raise TypeError("backup without tables")
+    if obj.get("version") not in (1, VERSION):
+        raise ValueError("unsupported backup version")
+    data = obj["tables"]
+    optional = LATER if obj["version"] == 1 else frozenset()
+    for t in tables():
+        if t.name not in data and t.name not in optional:
+            raise ValueError(f"backup lacks table {t.name}")
+        rows = data.get(t.name, [])
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+            raise TypeError(f"backup table {t.name} is malformed")
+    if not any(u.get("role") == "admin" for u in data["users"]):
+        raise ValueError("backup without an admin")
+
+
+def sequences(db) -> dict[str, tuple[int, bool]]:
+    """Point PostgreSQL id sequences past the highest stored id.
+
+    Returns the previous positions so a failed restore can put them back:
+    sequence changes are not undone by a rollback.
+    """
+    if db.get_bind().dialect.name != "postgresql":
+        return {}
+    previous = {}
+    for t in tables():
+        name = db.scalar(
+            text("SELECT pg_get_serial_sequence(:table, 'id')"), {"table": t.name}
+        )
+        if not name:
+            continue
+        # Both names come from the catalog and SQLAlchemy metadata, not input.
+        last, called = db.execute(
+            text(f"SELECT last_value, is_called FROM {name}")
+        ).one()
+        previous[name] = (last, called)
+        top = db.scalar(text(f"SELECT COALESCE(MAX(id), 0) FROM {t.name}"))
+        db.execute(
+            text("SELECT setval(CAST(:name AS regclass), :value, false)"),
+            {"name": name, "value": top + 1},
+        )
+    return previous
+
+
+def rewind(db, previous: dict[str, tuple[int, bool]]) -> None:
+    """Put sequences back after a failed restore, never below their old place."""
+    try:
+        for name, (last, called) in previous.items():
+            db.execute(
+                text("SELECT setval(CAST(:name AS regclass), :value, :called)"),
+                {"name": name, "value": last, "called": called},
+            )
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.exception("restoring id sequences failed")
+
+
+def insert(db, table, rows) -> None:
+    """Insert rows grouped by their columns.
+
+    A bulk insert takes its columns from the first row; older or trimmed
+    backups may differ per row, and later rows would silently lose values.
+    """
+    groups: dict[frozenset, list] = {}
+    for row in rows:
+        groups.setdefault(frozenset(row), []).append(row)
+    for group in groups.values():
+        db.execute(table.insert(), group)
 
 
 def restore_data(db, raw):
@@ -116,10 +214,7 @@ def restore_data(db, raw):
             new.mkdir()
             with ZipFile(BytesIO(cipher().decrypt(raw))) as archive:
                 obj = json.loads(archive.read("database.json"))
-                if obj["version"] != 1 or not any(
-                    u["role"] == "admin" for u in obj["tables"]["users"]
-                ):
-                    raise ValueError()
+                check(obj)
                 for name in archive.namelist():
                     if not name.startswith("uploads/"):
                         continue
@@ -129,11 +224,14 @@ def restore_data(db, raw):
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(archive.read(name))
             save(db)
+            previous: dict[str, tuple[int, bool]] = {}
             try:
                 for t in reversed(Base.metadata.sorted_tables):
-                    db.execute(t.delete())
+                    if t.name not in MIRRORED:
+                        db.execute(t.delete())
                 for t in tables():
-                    rows = [decode(t, row) for row in obj["tables"][t.name]]
+                    # check() allows only tables in LATER to be missing.
+                    rows = [decode(t, row) for row in obj["tables"].get(t.name, [])]
                     if t.name == "locations":
                         parents = [
                             (row["id"], row["parent_id"])
@@ -143,7 +241,7 @@ def restore_data(db, raw):
                         for row in rows:
                             row["parent_id"] = None
                     if rows:
-                        db.execute(t.insert(), rows)
+                        insert(db, t, rows)
                     if t.name == "locations":
                         for identifier, parent in parents:
                             db.execute(
@@ -151,19 +249,17 @@ def restore_data(db, raw):
                                 .where(t.c.id == identifier)
                                 .values(parent_id=parent)
                             )
-                    if db.get_bind().dialect.name == "postgresql" and rows:
-                        db.execute(
-                            text(
-                                "SELECT setval(pg_get_serial_sequence(:table,'id'), :value)"
-                            ),
-                            {"table": t.name, "value": max(row["id"] for row in rows)},
-                        )
+                # Sequence changes outlive a rollback: set them only once every
+                # table is in, from the rows actually stored.
+                previous = sequences(db)
                 if uploads.exists():
                     uploads.rename(old)
                 new.rename(uploads)
                 db.commit()
             except Exception:
                 db.rollback()
+                # Only sequences this restore moved; the rest are untouched.
+                rewind(db, previous)
                 if not new.exists():
                     uploads.rename(new)
                 if old.exists():

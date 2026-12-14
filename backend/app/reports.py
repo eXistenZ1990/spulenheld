@@ -1,5 +1,6 @@
 """Normalize only known AMS fields. A missing field is not an empty slot."""
 
+import posixpath
 import re
 from math import dist, isfinite
 from threading import RLock
@@ -7,6 +8,7 @@ from threading import RLock
 from sqlalchemy import func, select
 
 from . import models as m
+from .pricing import price_lock
 
 lock = RLock()
 version = 0
@@ -100,6 +102,7 @@ def log(db, spool, kind, actor=None, source="auto_rfid", previous=None):
                 "previous_slot": previous,
                 "location_id": spool.location_id,
                 "remaining": spool.remaining,
+                **price_lock(db, spool),
             },
         )
     )
@@ -187,9 +190,10 @@ def apply_report(db, p, payload):
             {"id": -1, "tray": [dict(data["vt_tray"], id=0)], "kind": "external"}
         )
     now = integer(ams.get("tray_now", data.get("tray_now")))
+    modified = track(db, p, data)
     if not units and now < 0:
+        finish(db, modified)
         return
-    modified = False
     for item in units:
         idx = integer(item.get("id"), -999)
         if not 0 <= idx <= 255 and not (
@@ -256,8 +260,103 @@ def apply_report(db, p, payload):
             if s.active != active:
                 modified = True
                 s.active = active
+    modified |= observe(db, p)
+    finish(db, modified)
+
+
+def finish(db, modified):
     if modified:
         db.commit()
         changed()
     else:
         db.rollback()
+
+
+RUNNING = {"PREPARE", "RUNNING", "PAUSE", "SLICING"}
+DONE = {"FINISH": "finished", "FAILED": "failed", "IDLE": "failed"}
+
+
+def text(value, limit):
+    return value.strip()[:limit] if isinstance(value, str) else ""
+
+
+def close(job, state):
+    job.state = state
+    job.ended = m.utcnow()
+    job.booking = "pending"
+
+
+def track(db, p, data):
+    """Open or close the printer's job from gcode_state. Deltas without it keep the job."""
+    job = db.scalar(
+        select(m.Job)
+        .filter_by(printer_id=p.id, state="running")
+        .order_by(m.Job.id.desc())
+    )
+    state = text(data.get("gcode_state"), 20).upper()
+    task = next(
+        (
+            str(v)[:64]
+            for v in (data.get("subtask_id"), data.get("task_id"))
+            if isinstance(v, (str, int)) and str(v).strip("0 ")
+        ),
+        "",
+    )
+    file = text(data.get("gcode_file"), 300)
+    name = text(data.get("subtask_name"), 200)
+    modified = False
+    if state in RUNNING:
+        if job and task and job.task and task != job.task:
+            close(job, "failed")
+            job = None
+        if not job:
+            job = m.Job(
+                printer_id=p.id,
+                name=name or posixpath.basename(file) or "?",
+                file=file,
+                task=task,
+                state="running",
+                booking="open",
+                seen=[],
+                usage=[],
+            )
+            db.add(job)
+            db.flush()
+            modified = True
+        elif (file and not job.file) or (task and not job.task):
+            job.file = job.file or file
+            job.task = job.task or task
+            modified = True
+    elif state in DONE and job:
+        if state == "FINISH":
+            job.progress = 100
+        close(job, DONE[state])
+        return True
+    percent = integer(data.get("mc_percent"))
+    if job and 0 <= percent <= 100 and job.progress != percent:
+        job.progress = percent
+        modified = True
+    return modified
+
+
+def observe(db, p):
+    """Remember which spools fed the running job."""
+    job = db.scalar(select(m.Job).filter_by(printer_id=p.id, state="running"))
+    if not job:
+        return False
+    rows = db.execute(
+        select(m.Slot.id, m.Spool.id)
+        .join(m.Ams)
+        .outerjoin(m.Spool, m.Spool.slot_id == m.Slot.id)
+        .where(m.Ams.printer_id == p.id, m.Slot.active.is_(True))
+    )
+    entries = [{"slot_id": slot, "spool_id": spool} for slot, spool in rows]
+    new = [e for e in entries if e not in job.seen]
+    if not new:
+        return False
+    # A spool assigned during the print replaces the unknown occupant of its slot.
+    known = {e["slot_id"] for e in new if e["spool_id"] is not None}
+    job.seen = [
+        e for e in job.seen if e["spool_id"] is not None or e["slot_id"] not in known
+    ] + new
+    return True

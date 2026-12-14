@@ -1,4 +1,8 @@
 import { comfortLabels } from "./comfortLabels";
+import { cloudLabels } from "./cloudLabels";
+import { catalogLabels } from "./catalogLabels";
+import { printerCatalogLabels } from "./printerCatalogLabels";
+import { costLabels } from "./costLabels";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 export const sections = ["spools", "products", "brands", "locations"] as const;
@@ -20,6 +24,10 @@ export const numeric =
   );
 const labels: Record<string, string> = {
   ...comfortLabels,
+  ...cloudLabels,
+  ...catalogLabels,
+  ...printerCatalogLabels,
+  ...costLabels,
   spools: "Spulen|Spools",
   products: "Filamente|Filaments",
   brands: "Marken|Brands",
@@ -172,7 +180,12 @@ export function clearCache() {
     if (key.startsWith("sh:") || key === "offlineUser")
       localStorage.removeItem(key);
 }
-export async function api(path: string, method = "GET", body?: object) {
+export async function api(
+  path: string,
+  method = "GET",
+  body?: object,
+  signal?: AbortSignal,
+) {
   const cacheable =
     method === "GET" &&
     /^(session|brands|locations|products|spools|overview|printers|spools\/\d+\/events)$/.test(
@@ -184,6 +197,7 @@ export async function api(path: string, method = "GET", body?: object) {
       method,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      signal,
     });
   } catch (error) {
     if (cacheable && localStorage.offlineUser && localStorage["sh:" + path]) {
@@ -204,12 +218,24 @@ export async function api(path: string, method = "GET", body?: object) {
     clearCache();
     location.reload();
   }
-  if (!res.ok)
+  if (!res.ok) {
+    // Cloud and catalog errors carry a translatable detail such as "cloud_blocked".
+    const detail = await res
+      .json()
+      .then((body) => body?.detail)
+      .catch(() => null);
     throw new Error(
       t(
-        res.status === 409 ? "conflict" : res.status === 401 ? "auth" : "error",
+        typeof detail === "string" && /^(cloud|catalog)_/.test(detail)
+          ? detail
+          : res.status === 409
+            ? "conflict"
+            : res.status === 401
+              ? "auth"
+              : "error",
       ),
     );
+  }
   const result = res.status === 204 ? null : await res.json();
   if (
     path === "logout" ||
@@ -249,3 +275,12 @@ export function title(data: Inventory, k: Section, r: Row): string {
     .filter(Boolean)
     .join(" · ");
 }
+/** Server timestamps are naive UTC; format them in the UI language. */
+export const date = (v: string) =>
+  new Date(v + "Z").toLocaleString(document.documentElement.lang || undefined, {
+    day: "2-digit",
+    month: "2-digit",
+    year: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });

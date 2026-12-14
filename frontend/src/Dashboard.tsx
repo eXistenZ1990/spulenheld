@@ -10,7 +10,7 @@ import {
   Printer,
   ArrowUpRight,
 } from "lucide-react";
-import { api, t, lookup, title, type Inventory } from "./data";
+import { api, date, t, lookup, title, type Inventory } from "./data";
 import { query, unitName } from "./Printers";
 import { Button } from "./ui/button";
 type Entry = {
@@ -33,14 +33,6 @@ type Overview = {
   events: Entry[];
   limits: Limits;
 };
-const date = (v: string) =>
-  new Date(v + "Z").toLocaleString(document.documentElement.lang, {
-    day: "2-digit",
-    month: "2-digit",
-    year: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 const eventName = (kind: string) =>
   t(["loaded", "dried"].includes(kind) ? kind + "Event" : kind);
 export function History({ id }: { id: number }) {

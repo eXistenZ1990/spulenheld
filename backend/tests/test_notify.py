@@ -1,0 +1,177 @@
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+from test_api import client  # noqa: F401 - shared fixture
+
+from app import notify
+from app.db import database
+from app.main import app
+
+
+@pytest.fixture
+def inbox():
+    received = []
+    status = {"code": 204}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            received.append((self.path, dict(self.headers), body))
+            code = status.get(self.path, status["code"])
+            self.send_response(code)
+            if code == 302:
+                self.send_header("Location", "http://127.0.0.1:1/elsewhere")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}", received, status
+    server.shutdown()
+    server.server_close()
+
+
+def check():
+    sessions = app.dependency_overrides[database]()
+    try:
+        return notify.check(next(sessions))
+    finally:
+        sessions.close()
+
+
+def stock(client, remaining):  # noqa: F811
+    client.post("brands", json={"name": "B"})
+    client.post(
+        "products",
+        json={"name": "Basic", "brand_id": 1, "material": "PLA", "colors": ["#AABBCC"]},
+    )
+    spool = {"product_id": 1, "initial": 1000, "tare": 200, "remaining": remaining}
+    assert client.post("spools", json=spool).status_code == 201
+    return spool
+
+
+def test_new_alerts_reach_every_channel_once(client, inbox):  # noqa: F811
+    url, received, _ = inbox
+    hook = {"kind": "webhook", "name": "Hook", "target": url + "/hook", "secret": "tok"}
+    assert client.post("channels", json=hook).status_code == 201
+    ntfy = {"kind": "ntfy", "name": "Phone", "target": url + "/spulen"}
+    assert client.post("channels", json=ntfy).status_code == 201
+    listed = client.get("channels")
+    assert "tok" not in listed.text
+    assert listed.json()["channels"][0]["secret"] is True
+    spool = stock(client, 50)
+
+    assert check() == 1
+    paths = {path: (headers, body) for path, headers, body in received}
+    headers, body = paths["/hook"]
+    assert headers["Authorization"] == "Bearer tok"
+    payload = json.loads(body)
+    assert payload["alerts"][0]["key"] == "low:1"
+    assert "S-0001 PLA Basic" in payload["message"]
+    headers, body = paths["/spulen"]
+    assert headers["Title"] == "Spulenheld: neue Warnungen"
+    assert "fast leer" in body.decode()
+
+    assert check() == 0
+    assert len(received) == 2
+    client.put("spools/1", json={**spool, "remaining": 600})
+    assert check() == 0
+    client.put("spools/1", json={**spool, "remaining": 40})
+    assert check() == 1
+    assert len(received) == 4
+
+
+def test_failed_delivery_is_retried(client, inbox):  # noqa: F811
+    url, received, status = inbox
+    status["code"] = 500
+    client.post("channels", json={"kind": "webhook", "name": "H", "target": url})
+    stock(client, 10)
+    assert check() == 0
+    assert client.get("channels").json()["channels"][0]["status"] == "HTTPError"
+    status["code"] = 302
+    assert check() == 0
+    status["code"] = 200
+    assert check() == 1
+    assert len(received) == 3
+
+
+def test_channel_validation_and_test_message(client, inbox, monkeypatch):  # noqa: F811
+    url, received, _ = inbox
+    for target in ("ftp://x/y", "https://user:pw@host/x", "not a url"):
+        bad = {"kind": "webhook", "name": "X", "target": target}
+        assert client.post("channels", json=bad).status_code == 422
+    bad = {"kind": "email", "name": "X", "target": "a@b.c, d@e.f"}
+    assert client.post("channels", json=bad).status_code == 422
+
+    created = client.post(
+        "channels", json={"kind": "email", "name": "Mail", "target": "me@example.com"}
+    ).json()
+    result = client.post(f"channels/{created['id']}/test").json()
+    assert result["ok"] is False and result["status"] == "RuntimeError"
+
+    sent = []
+
+    class SMTP:
+        def __init__(self, host, port, timeout):
+            sent.append((host, port))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def starttls(self, context):
+            sent.append("tls")
+
+        def login(self, user, password):
+            sent.append(user)
+
+        def send_message(self, msg):
+            sent.append(msg["To"])
+
+    monkeypatch.setattr(notify.smtplib, "SMTP", SMTP)
+    monkeypatch.setenv("SMTP_HOST", "mail.example.com")
+    monkeypatch.setenv("SMTP_USER", "bot")
+    assert client.post(f"channels/{created['id']}/test").json()["ok"] is True
+    assert sent == [("mail.example.com", 587), "tls", "bot", "me@example.com"]
+
+    hook = client.post(
+        "channels", json={"kind": "webhook", "name": "H", "target": url}
+    ).json()
+    disabled = {"kind": "webhook", "name": "H2", "target": url, "enabled": False}
+    assert client.put(f"channels/{hook['id']}", json=disabled).status_code == 200
+    assert check() == 0
+    assert client.delete(f"channels/{hook['id']}").status_code == 204
+    assert client.delete(f"channels/{hook['id']}").status_code == 404
+    assert received == []
+
+
+def test_a_failed_channel_still_gets_the_alert_later(client, inbox):  # noqa: F811
+    url, received, status = inbox
+    status["/down"] = 503
+    client.post(
+        "channels", json={"kind": "webhook", "name": "Up", "target": url + "/up"}
+    )
+    client.post(
+        "channels", json={"kind": "webhook", "name": "Down", "target": url + "/down"}
+    )
+    stock(client, 10)
+    assert check() == 1
+    assert [path for path, _, _ in received] == ["/up", "/down"]
+    status["/down"] = 204
+    assert check() == 1
+    assert [path for path, _, _ in received] == ["/up", "/down", "/down"]
+    assert check() == 0
+    channels = client.get("channels").json()["channels"]
+    client.delete(f"channels/{channels[1]['id']}")
+    sessions = app.dependency_overrides[database]()
+    try:
+        keys = [n.key for n in next(sessions).query(notify.m.Notice)]
+    finally:
+        sessions.close()
+    assert keys == [f"{channels[0]['id']}:low:1"]

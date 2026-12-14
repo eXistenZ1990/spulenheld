@@ -12,6 +12,27 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-}
       DISCOVERY: ${DISCOVERY:-0}
       SECRET_KEY: ${SECRET_KEY:-}
+      NOTIFY_SECONDS: ${NOTIFY_SECONDS:-60}
+      TZ: ${TZ:-Europe/Berlin}
+      NOTIFY_LANGUAGE: ${NOTIFY_LANGUAGE:-de}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      HA_MQTT_HOST: ${HA_MQTT_HOST:-}
+      HA_MQTT_PORT: ${HA_MQTT_PORT:-}
+      HA_MQTT_TLS: ${HA_MQTT_TLS:-0}
+      HA_MQTT_USER: ${HA_MQTT_USER:-}
+      HA_MQTT_PASSWORD: ${HA_MQTT_PASSWORD:-}
+      HA_DISCOVERY_PREFIX: ${HA_DISCOVERY_PREFIX:-homeassistant}
+      HA_TOPIC: ${HA_TOPIC:-spulenheld}
+      CATALOG_HOURS: ${CATALOG_HOURS:-24}
+      # Unset uses the Open Filament Database and SpoolmanDB; empty disables the catalog.
+      CATALOG_URLS: ${CATALOG_URLS-https://api.openfilamentdatabase.org/spoolman/filaments.json,https://donkie.github.io/SpoolmanDB/filaments.json}
+      # Printer models and pictures from the OrcaSlicer profiles (owner/repo@branch); empty disables.
+      PRINTER_CATALOG_REPO: ${PRINTER_CATALOG_REPO-OrcaSlicer/OrcaSlicer@main}
     volumes:
       - data:/data
     restart: unless-stopped
@@ -40,6 +61,8 @@ services:
     pull_policy: never
     image: ${COMPOSE_PROJECT_NAME}-app:local
     depends_on: [broker]
+    # Shares the broker's network so MQTT (8883) and FTPS (990) answer on one printer host.
+    network_mode: "service:broker"
     environment:
       PYTHONPATH: /app
       SECRET_KEY: ${SECRET_KEY:-}

@@ -1,8 +1,10 @@
-import json, sys, time
+import io, json, sys, threading, time, zipfile
 from pathlib import Path
 import paho.mqtt.client as mqtt
 
 path = Path("/tmp/slots.json")
+job = Path("/tmp/print.json")
+storage = Path("/tmp/sdcard")
 
 
 def tray(i, mode):
@@ -28,6 +30,46 @@ def tray(i, mode):
     return t
 
 
+def write(target, data):
+    temp = target.with_suffix(".tmp")
+    temp.write_text(json.dumps(data))
+    temp.replace(target)
+
+
+def sliced(material, color, grams):
+    """A minimal sliced project with the metadata Spulenheld reads."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr(
+            "Metadata/slice_info.config",
+            '<config><plate><metadata key="index" value="1"/>'
+            f'<filament id="1" type="{material}" color="#{color[:6]}" used_g="{grams}"/>'
+            "</plate></config>",
+        )
+    return buf.getvalue()
+
+
+if len(sys.argv) > 1 and sys.argv[1] == "print":
+    # print <slot> <grams> | print progress <percent> | print finish | print fail
+    state = json.loads(job.read_text()) if job.exists() else {}
+    action = sys.argv[2]
+    if action in ("finish", "fail"):
+        state["state"] = "FINISH" if action == "finish" else "FAILED"
+    elif action == "progress":
+        state["percent"] = max(0, min(100, int(sys.argv[3])))
+    else:
+        idx = int(action) - 1
+        tray = json.loads(path.read_text())[idx]
+        assert 0 <= idx < 4 and len(tray) > 1, "slot must hold a spool"
+        name = f"Demo-{int(time.time())}"
+        (storage / "cache").mkdir(parents=True, exist_ok=True)
+        (storage / "cache" / f"{name}.gcode.3mf").write_bytes(
+            sliced(tray["tray_type"], tray["tray_color"], float(sys.argv[3]))
+        )
+        state = {"state": "RUNNING", "name": name, "slot": idx, "percent": 0, "task": name}
+    write(job, state)
+    sys.exit()
+
 if len(sys.argv) > 1:
     slots = json.loads(path.read_text())
     idx = int(sys.argv[1]) - 1
@@ -38,9 +80,7 @@ if len(sys.argv) > 1:
             if item.get("tray_uuid") == tray(idx, mode)["tray_uuid"]:
                 slots[n] = tray(n, "empty")
     slots[idx] = tray(idx, mode)
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps(slots))
-    temp.replace(path)
+    write(path, slots)
     sys.exit()
 
 from sqlalchemy.orm import Session
@@ -113,8 +153,20 @@ def publish():
                 "tray_now": "0" if len(slots[0]) > 1 else "255",
             },
             "vt_tray": {"id": "254"},
+            "gcode_state": "IDLE",
         }
     }
+    if job.exists():
+        state = json.loads(job.read_text())
+        report["print"].update(
+            gcode_state=state["state"],
+            subtask_name=state["name"],
+            subtask_id=state["task"],
+            gcode_file=state["name"] + ".gcode.3mf",
+            mc_percent=state["percent"],
+        )
+        if state["state"] == "RUNNING":
+            report["print"]["ams"]["tray_now"] = str(state["slot"])
     client.publish("device/DEMO001/report", json.dumps(report))
 
 
@@ -127,13 +179,19 @@ def message(c, u, msg):
         publish()
 
 
+from ftps import Server
+
+storage.mkdir(exist_ok=True)
+ftp = Server(("0.0.0.0", 990), storage, "demo-only", "/certs/server.crt", "/certs/server.key")
+threading.Thread(target=ftp.serve_forever, daemon=True).start()
+
 client.on_connect = connect
 client.on_message = message
 client.connect_async("broker", 8883)
 client.loop_start()
 last = ""
 while True:
-    state = path.read_text()
+    state = path.read_text() + (job.read_text() if job.exists() else "")
     if state != last and client.is_connected():
         publish()
         last = state

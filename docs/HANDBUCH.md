@@ -1,0 +1,145 @@
+# Spulenheld – Benutzerhandbuch
+
+Spulenheld verwaltet 3D-Druckfilament: Spulen, Restgewicht, Lagerort und den aktuellen Platz im Drucker. Bambu-Lab-Drucker im lokalen Netz melden selbst, welche Spule in welchem AMS-Platz liegt und wie viel ein Druck verbraucht hat. Installation, Update und Sicherheitshinweise stehen im [README](../README.md). Die Android-App ist in [android/README.md](../android/README.md) beschrieben.
+
+Die Bilder zeigen die Demo-Instanz mit Simulator. Sie werden mit `e2e/quality.spec.ts` automatisch erzeugt (siehe [Bilder aktualisieren](#bilder-aktualisieren)).
+
+## Erste Schritte
+
+1. Weboberfläche öffnen. Beim ersten Aufruf ein Admin-Konto anlegen (Passwort mindestens zehn Zeichen).
+2. Unter **Marken** den Hersteller mit dem Leergewicht seiner Spulen anlegen.
+3. Unter **Filamente** Marke, Material, Variante, Farbname und Farbe als Hex-Wert erfassen. Unter **Weitere Angaben** lassen sich Preis, Mindestbestand, Shop-Link, Temperaturen und Trocknungswerte hinterlegen.
+4. Unter **Lagerorte** Räume, Regale, Fächer oder Trockenboxen verschachteln.
+5. Unter **Spulen** mit **Spule anlegen** die erste Spule erfassen.
+
+Oben rechts wechseln die Schaltflächen die Sprache (DE/EN) und das Farbschema (System, Hell, Dunkel). Das Scan-Symbol öffnet die Kamera für QR-Etiketten.
+
+## Übersicht
+
+![Übersicht mit Bestand, Warnungen, Einkaufsliste und belegten Plätzen](handbuch/dashboard.png)
+
+Die Übersicht zeigt Anzahl, Gewicht und Restwert des Bestands, Spulen nach Material, offene Warnungen, die Einkaufsliste, alle belegten AMS-Plätze und die letzten Aktivitäten. Admins ändern unter **Warnschwellen** die Grenzen für „fast leer", AMS-Feuchte und Trocknung.
+
+## Spulen
+
+![Spulenliste](handbuch/spools.png)
+
+Das Suchfeld filtert die Liste, das Symbol daneben wechselt zwischen Listen- und Kachelansicht. Jede Spule zeigt Füllstand, Restgewicht, Position und Status. Farben stehen zusätzlich als Hex-Wert daneben.
+
+![Spulendetails mit Gewichtsverlauf](handbuch/spool.png)
+
+Die Detailseite zeigt Füllstand, Position, Restlänge und den Gewichtsverlauf mit allen Ereignissen. **Duplizieren** legt eine gleiche Spule an, **QR-Etiketten** erzeugt ein Etikett.
+
+![Spule bearbeiten](handbuch/spool-edit.png)
+
+Beim Anlegen einer Spule steht oben der **Filament-Katalog**. Hersteller wählen oder ein paar Wörter suchen, etwa „PLA Matte Schwarz“, und den Treffer anklicken. Spulenheld legt Marke und Filament an, falls sie noch fehlen, und füllt Filament, Nettogewicht und Leergewicht im Formular aus. Danach nur noch Lagerort und Kaufdaten ergänzen und speichern. Ist ein Filament nicht im Katalog, führt **Filament manuell anlegen** zum bisherigen Formular. Der Katalog wird täglich aus der Open Filament Database und SpoolmanDB aktualisiert.
+
+Zum Wiegen die Spule mit Leerspule auf die Waage legen und das **Bruttogewicht** eintragen. Spulenheld zieht das Leergewicht ab und speichert das Restgewicht. Den Lagerort wählt man im Formular oder durch Scannen des Lagerort-Etiketts in der App.
+
+## Filamente und Lagerorte
+
+![Filamente](handbuch/products.png)
+
+![Lagerorte](handbuch/locations.png)
+
+Ein Mindestbestand größer null setzt das Filament auf die Einkaufsliste, sobald weniger nutzbare Spulen vorhanden sind. Leere und archivierte Spulen zählen nicht.
+
+## Drucker, AMS und Druckaufträge
+
+![Drucker mit AMS und Druckaufträgen](handbuch/printers.png)
+
+**Drucker hinzufügen** führt durch die Einrichtung. Voraussetzungen (LAN-Modus, Developer Mode, Zugangscode) erklärt das README im Abschnitt „Bambu Lab und AMS".
+
+Zuerst fragt der Assistent **Welchen Drucker hast du?**. Wähle den Hersteller, dann die Serie und dann dein Modell anhand der Bilder. Alternativ tippst du den Namen ins Suchfeld, zum Beispiel „P1S“ oder „Ender-3“. Ist dein Drucker nicht dabei, gibst du ihn über **Drucker manuell eingeben** von Hand ein. **Anderes Modell wählen** im nächsten Schritt führt zurück zur Auswahl.
+
+Drucker anderer Hersteller als Bambu Lab lassen sich noch nicht verbinden. Spulenheld legt sie **ohne Verbindung** an: Die Karte zeigt Bild und Modell, aber keinen Status, kein AMS und keinen Verbrauch. Für Bambu-Drucker gibt es diese Verbindungsart ebenfalls, wenn du den Drucker erst später einrichten willst.
+
+Der Assistent fragt zuerst nach der **Verbindungsart** und nennt jeweils Vor- und Nachteile:
+
+- **Lokal (LAN-Only + Developer Mode):** Spulenheld spricht direkt mit dem Drucker. Das ist schnell, funktioniert ohne Internet und bucht den Verbrauch automatisch aus den Druckdateien. Dafür muss der Drucker im LAN-Only-Modus laufen, Bambu Handy und Fernzugriff fallen weg. Nötig sind IP, Seriennummer und Zugangscode.
+- **Bambu Cloud (nur lesen):** Du meldest dich mit deinem Bambu-Konto an (E-Mail und Passwort, danach meist ein Bestätigungscode per E-Mail). Der Drucker bleibt mit Cloud und Bambu Handy verbunden. Mit **Drucker aus dem Konto laden** wählst du ihn aus. Der Status kommt über die Bambu-Server, ein vollständiger Abgleich höchstens alle 5 Minuten. Verbrauch wird nicht automatisch gebucht, sondern unter Druckaufträge zur Prüfung vorgelegt. Spulenheld liest nur und sendet keine Steuerbefehle.
+
+Das Passwort wird nicht gespeichert, nur ein verschlüsseltes Zugangstoken. Läuft es ab, zeigt die Druckerkarte „Bambu-Anmeldung abgelaufen". Melde dich dann im Assistenten unter **Bearbeiten** erneut an. Drosselt oder sperrt Bambu den Zugriff, steht das ebenfalls auf der Karte, zusammen mit dem nächsten Versuch. Spulenheld wartet dann von selbst. Mehrere Drucker eines Kontos teilen sich eine Verbindung. Konten mit Zwei-Faktor-Anmeldung per App werden noch nicht unterstützt.
+
+- Eine Bambu-RFID-Spule erscheint automatisch im richtigen Platz. Ist sie neu, legt ein Klick auf den Platz sie an.
+- Für Fremdspulen den Platz anklicken und eine der vorgeschlagenen Spulen wählen. Vorschläge berücksichtigen Material und Farbe.
+- Entnommene Spulen stehen unter **Zuletzt entnommen**, bis ein Lagerort gewählt ist.
+
+### Verbrauch pro Druck
+
+Spulenheld erfasst jeden Druck mit Name, Start, Fortschritt und den genutzten Plätzen. Nach dem Druckende liest es aus der Druckdatei auf dem Drucker, wie viel Gramm der Slicer pro Filament berechnet hat, und zieht diese Menge von den genutzten Spulen ab. Bei einem abgebrochenen Druck wird der gedruckte Anteil abgezogen. Das ist eine Schätzung anhand des Fortschritts.
+
+- **Gebucht** zeigt die abgezogene Menge. **Verbrauch korrigieren** ändert Spule oder Gramm. Spulenheld bucht nur den Unterschied nach und vermerkt die Korrektur im Verlauf.
+- **Bitte prüfen** erscheint, wenn keine Slicer-Daten lesbar waren oder ein Filament keiner Spule zugeordnet werden konnte. Dann die verbrauchten Gramm eintragen.
+- Der Zugriff auf die Druckdatei läuft lesend über FTPS (Port 990) mit dem gleichen Zugangscode und dem gespeicherten Zertifikat. Er lässt sich pro Drucker unter **Bearbeiten** mit „Verbrauch aus Druckdateien lesen" abschalten. Dann wird jeder Druck zur Prüfung vorgelegt.
+- Drucke, die liefen, während Spulenheld nicht verbunden war, werden nicht erfasst.
+
+Auf dem Smartphone bleibt die AMS-Ansicht vollständig bedienbar:
+
+![Druckeransicht auf dem Smartphone](handbuch/mobile-printers.png)
+
+## Kosten
+
+Die Seite **Kosten** zeigt, was dein Vorrat wert ist und was du verdruckst. Oben wählst du den Zeitraum (7 Tage, 30 Tage, 90 Tage, 1 Jahr).
+
+- **Kennzahlen:** Lagerwert jetzt, verdruckter Betrag im Zeitraum (Filament und Strom), Durchschnitt pro Tag und der teuerste Druck.
+- **Lagerwert im Verlauf:** Wert des Bestands am Ende jedes Tages. Fährst du mit der Maus über die Linie, siehst du den genauen Betrag.
+- **Verdruckt:** Balken je Tag, Woche oder Monat, aufgeteilt in Filament und Strom. Darunter steht, wie viel davon auf Fehldrucke entfiel.
+- **Verbrauch nach** Material, Filament oder Drucker. Gewichtsänderungen, die du von Hand einträgst, erscheinen als „Manuell gebucht“.
+- **Reichweite:** Wie viele Tage der Vorrat je Filament bei deinem Verbrauch der letzten 30 Tage reicht.
+- **Gekauft vs. verdruckt:** Ausgaben für neue Spulen (nach Kaufdatum) gegen den verdruckten Wert der letzten zwölf Monate.
+- **Als Tabelle anzeigen** listet alle Tageswerte.
+
+Gerechnet wird mit dem Preis der Spule, sonst mit dem Listenpreis des Filaments. Der Preis wird bei jeder Buchung festgehalten; änderst du ihn später, bleiben alte Kosten gleich. Spulen ohne Preis werden als Hinweis gezählt. Für Stromkosten trägt ein Admin unter **Strompreis (€/kWh)** den Preis ein und beim Drucker die **Leistung beim Drucken (W)**. Bei jedem Druckauftrag stehen dann die Kosten neben dem Gewicht.
+
+## Etiketten und Scannen
+
+![QR-Etiketten](handbuch/labels.png)
+
+Unter **Daten & Sicherung → QR-Etiketten** oder in den Details Spulen und Lagerorte auswählen, Etikettengröße einstellen und das PDF drucken (100 Prozent Skalierung). Die QR-Codes enthalten den Link `/s/<ID>` bzw. `/l/<ID>` der eigenen Installation. In der Android-App zuerst den Lagerort und dann die Spule scannen und **Hierhin verschieben** tippen.
+
+## Warnungen und Benachrichtigungen
+
+![Daten & Sicherung mit App-Kopplung, Sicherungen und Benachrichtigungen](handbuch/tools.png)
+
+Warnungen erscheinen in der Übersicht und in der App. Admins richten unter **Daten & Sicherung → Benachrichtigungen** zusätzliche Kanäle ein:
+
+| Art | Ziel | Hinweis |
+| --- | --- | --- |
+| ntfy | Topic-URL, z. B. `https://ntfy.sh/mein-geheimes-topic` | Optional ein Bearer-Token für geschützte Server |
+| Webhook | Beliebige HTTP(S)-Adresse | POST mit JSON `{title, message, alerts[{key, text}]}`, optional Bearer-Token |
+| E-Mail | Empfängeradresse | SMTP-Zugang über `.env` (siehe README) |
+
+**Test senden** prüft einen Kanal sofort. Neue Warnungen werden etwa einmal pro Minute gesammelt und je Warnung nur einmal gemeldet: fast leer, Trocknung fällig, Mindestbestand unterschritten, AMS-Feuchte hoch und Drucke zur Prüfung. Eine behobene Warnung wird erneut gemeldet, wenn sie wiederkommt. Schlägt die Zustellung an einem Kanal fehl, versucht Spulenheld es für diesen Kanal beim nächsten Durchlauf erneut. Der Status am Kanal zeigt das letzte Ergebnis.
+
+## Home Assistant
+
+Ist `HA_MQTT_HOST` gesetzt, veröffentlicht Spulenheld seinen Bestand per MQTT mit Home-Assistant-Discovery. Home Assistant legt das Gerät „Spulenheld" mit diesen Sensoren an: Spulen, Filament gesamt (g), Bestandswert (EUR), heute verdruckt (EUR), verdruckt in 30 Tagen (EUR), fast leere Spulen, fällige Trocknungen und Nachkaufbedarf. Dazu kommt pro nicht archivierter Spule ein Sensor mit dem Restgewicht in Gramm und Attributen für Füllstand, Material, Farbe, Lagerort und Status. Gelöschte oder archivierte Spulen verschwinden automatisch. Spulenheld liest dabei nur den Bestand und steuert nichts in Home Assistant.
+
+## Android-App
+
+Unter **Daten & Sicherung → App verbinden** einen Kopplungscode erstellen und in der App scannen. Die App zeigt den Bestand auch offline, nimmt Änderungen an Spulen in eine Warteschlange und überträgt sie bei der nächsten Verbindung. Details: [android/README.md](../android/README.md).
+
+## Daten und Sicherung
+
+- **Import und Export**: CSV oder JSON, außerdem Import aus Spoolman.
+- **Sicherungen**: verschlüsselt, automatisch alle 24 Stunden und auf Knopfdruck. Für die Wiederherstellung den ursprünglichen `SECRET_KEY` aufbewahren.
+- **Offline lesen**: speichert den Bestand im Browser eines persönlichen Geräts.
+
+## Bedienung ohne Maus
+
+Alle Funktionen sind per Tastatur erreichbar: Tab und Umschalt+Tab wechseln zwischen Elementen, Enter und Leertaste lösen aus. Farben sind immer zusätzlich als Name oder Hex-Wert beschriftet. Hell- und Dunkelmodus erfüllen WCAG 2.1 AA. Die Prüfung beschreibt [QUALITY.md](QUALITY.md).
+
+## Bilder aktualisieren
+
+Auf einer frischen, getrennten Demo-Instanz ausführen (nie auf dem eigenen Bestand):
+
+```powershell
+$env:PORT=18084; $env:BIND_ADDRESS="127.0.0.1"; $env:DATABASE_URL="sqlite:////data/spulenheld.db"
+docker compose -p spulenheld-quality --profile demo up -d --build
+cd frontend
+$env:TEST_URL="http://127.0.0.1:18084"; $env:QUALITY_PROJECT="spulenheld-quality"; $env:MANUAL_SCREENSHOTS="1"
+npx playwright test quality.spec.ts
+cd ..
+docker compose -p spulenheld-quality --profile demo down -v
+```

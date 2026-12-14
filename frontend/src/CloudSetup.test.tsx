@@ -1,0 +1,85 @@
+import { afterEach, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { CloudAccount, ModeChoice, cloudProblem } from "./CloudSetup";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function wrap(node: React.ReactNode) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>{node}</QueryClientProvider>,
+  );
+}
+
+it("explains both connection modes with pros and cons", () => {
+  const change = vi.fn();
+  render(<ModeChoice value="local" onChange={change} />);
+  expect(screen.getAllByText(/Vorteile|Pros/)).toHaveLength(2);
+  expect(screen.getAllByText(/Nachteile|Cons/)).toHaveLength(2);
+  fireEvent.click(screen.getAllByRole("radio")[1]);
+  expect(change).toHaveBeenCalledWith("cloud");
+});
+
+it("names lockouts and expired tokens clearly", () => {
+  expect(cloudProblem({ status: "online", message: "", retry_at: null })).toBe(
+    null,
+  );
+  expect(
+    cloudProblem({ status: "expired", message: "", retry_at: null }),
+  ).toMatch(/abgelaufen|expired/);
+  expect(
+    cloudProblem({ status: "blocked", message: "http", retry_at: 2e9 }),
+  ).toMatch(/gesperrt|blocked/);
+});
+
+it("asks for the emailed code and never resends the password", async () => {
+  const sent: object[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init: RequestInit) => {
+      if (init.method === "POST") {
+        sent.push(JSON.parse(String(init.body)));
+        return new Response(
+          JSON.stringify(
+            sent.length === 1 ? { code_required: true } : { id: 4 },
+          ),
+          { status: sent.length === 1 ? 202 : 201 },
+        );
+      }
+      return new Response("[]", { status: 200 });
+    }),
+  );
+  const account = vi.fn();
+  wrap(
+    <CloudAccount accountId={null} onAccount={account} onDevice={vi.fn()} />,
+  );
+  const inputs = screen.getAllByRole("textbox");
+  fireEvent.change(inputs[0], { target: { value: "me@example.com" } });
+  fireEvent.change(document.querySelector("input[type=password]")!, {
+    target: { value: "pw" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /Anmelden|Sign in/ }));
+  await screen.findByRole("status");
+  fireEvent.change(screen.getAllByRole("textbox")[1], {
+    target: { value: "123456" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /Anmelden|Sign in/ }));
+  await waitFor(() => expect(account).toHaveBeenCalledWith(4));
+  expect(sent[1]).toEqual({
+    email: "me@example.com",
+    region: "eu",
+    code: "123456",
+  });
+});

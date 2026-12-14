@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { Download, QrCode, HardDrive, FileUp, Smartphone } from "lucide-react";
 import { api, clearCache, t, title, type Inventory } from "./data";
 import { Button } from "./ui/button";
+import { Notifications } from "./Notifications";
 
 export function Labels({ data }: { data: Inventory }) {
   const { kind = "spools", id } = useParams();
@@ -546,7 +547,12 @@ export function Tools({ role }: { role: string }) {
           </article>
           <Transfer write={role !== "reader"} />
         </div>
-        {role === "admin" && <Restore />}
+        {role === "admin" && (
+          <div className="grid gap-5 content-start">
+            <Restore />
+            <Notifications />
+          </div>
+        )}
       </div>
     </div>
   );

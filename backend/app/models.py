@@ -11,6 +11,17 @@ from sqlalchemy.orm import mapped_column as col
 from .db import Base
 
 
+def cipher() -> Fernet:
+    key = os.getenv("SECRET_KEY", "")
+    if len(key) < 32:
+        raise ValueError("SECRET_KEY too short")
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(key.encode()).digest()))
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
 class Entity(Base):
     __abstract__ = True
     id: M[int] = col(primary_key=True)
@@ -61,6 +72,70 @@ class Product(Entity):
     image_url: M[str]
     minimum: M[int] = col(server_default="0")
     shop: M[str] = col(server_default="")
+    # Set when the product was taken over from the filament catalog.
+    catalog_ref: M[str | None] = col(index=True)
+
+
+class CatalogEntry(Entity):
+    """One purchasable spool from a community filament database (read-only)."""
+
+    __tablename__ = "catalog"
+    source: M[str]
+    ref: M[str] = col(unique=True)
+    # Further source ids of the same spool; products may reference any of them.
+    aliases: M[list[str]] = col(JSON, default=list, server_default="[]")
+    manufacturer: M[str] = col(index=True)
+    name: M[str]
+    material: M[str]
+    density: M[float]
+    weight: M[float]
+    spool_weight: M[float | None]
+    diameter: M[float]
+    colors: M[list[str]] = col(JSON)
+    nozzle_min: M[int | None]
+    nozzle_max: M[int | None]
+    bed_min: M[int | None]
+    bed_max: M[int | None]
+    finish: M[str]
+    translucent: M[bool]
+    glow: M[bool]
+    search: M[str]  # lower-case text for substring search
+
+
+class CatalogSource(Entity):
+    __tablename__ = "catalog_sources"
+    url: M[str] = col(unique=True)
+    synced: M[float | None]  # unix time of the last successful download
+    count: M[int]
+    status: M[str]  # ok | error
+    message: M[str]
+
+
+class PrinterModel(Entity):
+    """One printer model from the OrcaSlicer profile library (read-only)."""
+
+    __tablename__ = "printer_catalog"
+    ref: M[str] = col(unique=True)  # "<vendor folder>/<model name>"
+    vendor: M[str]  # profile folder, also part of the image path
+    manufacturer: M[str] = col(index=True)
+    series: M[str]
+    name: M[str]  # model name without the manufacturer
+    full_name: M[str]  # model name as the profile library spells it
+    # Bambu Lab device code (e.g. C12 for the P1S), reported by discovery.
+    model_id: M[str | None] = col(index=True)
+    connectable: M[bool]
+    search: M[str]
+    image: M[bytes | None] = col(deferred=True)
+    image_status: M[str] = col(default="", server_default="")  # "" | ok | missing
+
+
+class PrinterCatalogSource(Entity):
+    __tablename__ = "printer_catalog_sources"
+    url: M[str] = col(unique=True)
+    synced: M[float | None]
+    count: M[int]
+    status: M[str]  # ok | error
+    message: M[str]
 
 
 class Limits(Entity):
@@ -68,6 +143,8 @@ class Limits(Entity):
     grams: M[int]
     humidity: M[int]
     days: M[int]
+    # Electricity price in EUR per kWh for print energy costs.
+    kwh_price: M[float | None]
 
 
 class Location(Entity):
@@ -78,10 +155,47 @@ class Location(Entity):
     humidity_note: M[str]
 
 
+class CloudAccount(Entity):
+    """A Bambu Cloud login. Tokens are encrypted; the password is never stored."""
+
+    __tablename__ = "cloud_accounts"
+    # Autoincrement: a deleted account's id is never reused by a new login.
+    __table_args__ = (
+        UniqueConstraint("email", "region"),
+        {"sqlite_autoincrement": True},
+    )
+    email: M[str]
+    region: M[str]  # eu | us | cn
+    username: M[str]  # MQTT user, u_{uid}
+    client_id: M[str]
+    encrypted_token: M[bytes]
+    encrypted_refresh: M[bytes | None]
+    expires: M[float]
+    status: M[str] = col(default="connecting")
+    message: M[str] = col(default="")
+    retry_at: M[float | None]
+    revision: M[int] = col(default=1)
+
+    def token(self) -> str:
+        return cipher().decrypt(self.encrypted_token).decode()
+
+    def refresh_token(self) -> str:
+        if not self.encrypted_refresh:
+            return ""
+        return cipher().decrypt(self.encrypted_refresh).decode()
+
+    def set_tokens(self, token: str, refresh: str, expires: float) -> None:
+        self.encrypted_token = cipher().encrypt(token.encode())
+        self.encrypted_refresh = cipher().encrypt(refresh.encode()) if refresh else None
+        self.expires = expires
+
+
 class Printer(Entity):
     __tablename__ = "printers"
     name: M[str]
     model: M[str]
+    # Printers without a connection get a hidden placeholder ("none-..."):
+    # making the column nullable would rebuild the table on SQLite.
     serial: M[str] = col(unique=True)
     host: M[str]
     encrypted_code: M[bytes]
@@ -92,13 +206,17 @@ class Printer(Entity):
     certificate: M[bytes | None]
     verify: M[bool] = col(default=True, server_default="1")
     use_remain: M[bool] = col(default=False, server_default="0")
+    files: M[bool] = col(default=True, server_default="1")
     revision: M[int] = col(default=1, server_default="1")
+    connection: M[str] = col(default="local", server_default="local")
+    account_id: M[int | None] = col(ForeignKey("cloud_accounts.id"))
+    # Set when the model was picked from the printer catalog.
+    catalog_ref: M[str | None]
+    # Average power draw while printing, for energy costs.
+    watts: M[int | None]
 
     def cipher(self) -> Fernet:
-        key = os.getenv("SECRET_KEY", "")
-        if len(key) < 32:
-            raise ValueError("SECRET_KEY too short")
-        return Fernet(base64.urlsafe_b64encode(hashlib.sha256(key.encode()).digest()))
+        return cipher()
 
     def set_code(self, code: str) -> None:
         self.encrypted_code = self.cipher().encrypt(code.encode())
@@ -153,7 +271,43 @@ class Event(Entity):
     __tablename__ = "events"
     spool_id: M[int] = col(index=True)
     user_id: M[int | None] = col(ForeignKey("users.id"))
-    created: M[datetime] = col(default=lambda: datetime.now(UTC).replace(tzinfo=None))
+    created: M[datetime] = col(default=utcnow)
     kind: M[str]
     source: M[str]
     data: M[dict] = col(JSON)
+
+
+class Job(Entity):
+    """One print. seen lists {slot_id, spool_id} pairs active while printing."""
+
+    __tablename__ = "jobs"
+    printer_id: M[int] = col(ForeignKey("printers.id"), index=True)
+    name: M[str]
+    file: M[str]
+    task: M[str]
+    state: M[str]  # running | finished | failed
+    booking: M[str]  # open | pending | booked | review
+    progress: M[int] = col(default=0)
+    started: M[datetime] = col(default=utcnow)
+    ended: M[datetime | None]
+    seen: M[list] = col(JSON, default=list)
+    usage: M[list] = col(JSON, default=list)
+
+
+class Channel(Entity):
+    __tablename__ = "channels"
+    kind: M[str]  # webhook | ntfy | email
+    name: M[str]
+    target: M[str]
+    secret: M[bytes | None]
+    enabled: M[bool] = col(default=True)
+    status: M[str] = col(default="")
+    checked: M[datetime | None]
+
+
+class Notice(Entity):
+    """An alert key that was already sent. Resolved alerts are removed."""
+
+    __tablename__ = "notices"
+    key: M[str] = col(unique=True)
+    created: M[datetime] = col(default=utcnow)

@@ -1,6 +1,9 @@
 import asyncio
 import hashlib
 import os
+import time
+import uuid
+from typing import Literal
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
@@ -9,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import models as m
+from . import printersync as ps
 from . import reports as r
 from . import schemas as s
 from .auth import DB, Editor, Viewer, credential
@@ -16,17 +20,34 @@ from .db import engine
 from .transport import discover
 
 router = APIRouter(tags=["Printers"])
+# Serial placeholder of printers without a connection; never shown.
+UNCONNECTED = "none-"
+REVISION_SPAN = 2_000_000_000
+
+
+def fresh_revision() -> int:
+    """Start token for a new printer row.
+
+    SQLite may reuse a deleted printer's id; a stale worker of the old row
+    must not match the new one, so revisions never restart at 1.
+    """
+    return time.time_ns() % REVISION_SPAN
 
 
 class Settings(s.Input):
     name: s.Name
     model: s.Name
-    host: str = Field(pattern=r"^[a-zA-Z0-9._-]{1,253}$")
-    serial: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
+    connection: Literal["local", "cloud", "none"] = "local"
+    catalog_ref: str | None = Field(default=None, max_length=400)
+    account_id: int | None = None
+    host: str = Field(default="", pattern=r"^[a-zA-Z0-9._-]{0,253}$")
+    serial: str = Field(default="", pattern=r"^[a-zA-Z0-9_-]{0,64}$")
     code: str = Field(default="", max_length=128)
     extruders: int = Field(default=1, ge=1, le=8)
+    watts: int | None = Field(default=None, ge=0, le=5000)
     verify: bool = True
     use_remain: bool = False
+    files: bool = True
     reset: bool = False
 
 
@@ -40,6 +61,24 @@ def get(db, model, id):
     if row is None:
         raise HTTPException(404)
     return row
+
+
+def cloud_state(db, p):
+    if p.connection != "cloud" or not p.account_id:
+        return None
+    a = db.get(m.CloudAccount, p.account_id)
+    if not a:
+        return None
+    return {"status": a.status, "message": a.message, "retry_at": a.retry_at}
+
+
+def catalog_model(db, p):
+    """The matched catalog model; its ref keys the picture URL and cache."""
+    found = ps.match(db, p)
+    return {
+        "catalog_id": found[0] if found else None,
+        "catalog_model": found[1] if found else None,
+    }
 
 
 def snapshot(db):
@@ -78,12 +117,19 @@ def snapshot(db):
                 "id": p.id,
                 "name": p.name,
                 "host": p.host,
-                "serial": p.serial,
+                "serial": "" if p.connection == "none" else p.serial,
                 "model": p.model,
+                "catalog_ref": p.catalog_ref,
+                **catalog_model(db, p),
                 "extruders": p.extruders,
+                "watts": p.watts,
                 "status": p.status,
+                "connection": p.connection,
+                "account_id": p.account_id,
+                "cloud": cloud_state(db, p),
                 "verify": p.verify,
                 "use_remain": p.use_remain,
+                "files": p.files,
                 "fingerprint": hashlib.sha256(p.certificate).hexdigest()
                 if p.certificate
                 else None,
@@ -124,26 +170,32 @@ def edit(pid: int, body: Settings, db: DB, user: Viewer):
 def configure(body, db, user, pid):
     admin(user)
     with r.lock:
-        p = get(db, m.Printer, pid) if pid else m.Printer(revision=0, firmware="")
-        if (
-            not pid
-            or p.serial != body.serial
-            or p.host != body.host
-            or body.reset
-            or (p.verify and not body.verify)
-        ) and not body.code:
-            raise HTTPException(422)
-        if pid and p.serial != body.serial:
+        p = (
+            get(db, m.Printer, pid)
+            if pid
+            else m.Printer(revision=fresh_revision(), firmware="")
+        )
+        unconnected = bool(pid) and p.connection == "none"
+        if body.connection == "none":
+            unconnected_settings(body, p, pid)
+        elif pid and not unconnected and p.serial != body.serial:
             raise HTTPException(409)
-        if body.reset:
+        elif not body.serial:
+            raise HTTPException(422)
+        connectable(db, body)
+        if body.connection == "cloud":
+            cloud_settings(body, db)
+        elif body.connection == "local":
+            local_settings(body, p, pid and not unconnected)
+        if body.reset or body.connection != (p.connection or "local"):
             p.certificate = None
         for key, value in body.model_dump(exclude={"code", "reset"}).items():
             setattr(p, key, value)
-        if body.code:
-            try:
-                p.set_code(body.code)
-            except ValueError:
-                raise HTTPException(503, "SECRET_KEY")
+        try:
+            if body.code or not pid or body.connection == "cloud":
+                p.set_code(body.code if body.connection == "local" else "")
+        except ValueError:
+            raise HTTPException(503, "SECRET_KEY")
         p.revision += 1
         p.status = "offline"
         db.add(p)
@@ -152,11 +204,65 @@ def configure(body, db, user, pid):
         return {"id": p.id}
 
 
+def unconnected_settings(body, p, pid):
+    """Without a connection only name and model count; status stays offline.
+
+    Connected printers cannot drop their connection: their AMS units and
+    loaded spools would be left without a source.
+    """
+    if pid and p.connection != "none":
+        raise HTTPException(409)
+    body.serial = p.serial if pid else UNCONNECTED + uuid.uuid4().hex[:16]
+    body.account_id = None
+    body.host, body.code = "", ""
+    body.verify, body.files, body.use_remain, body.reset = False, False, False, False
+
+
+def connectable(db, body):
+    """Models from vendors without a protocol here can only be added unconnected."""
+    if body.connection == "none" or not body.catalog_ref:
+        return
+    entry = db.scalar(select(m.PrinterModel).filter_by(ref=body.catalog_ref))
+    if entry is not None and not entry.connectable:
+        raise HTTPException(422, "catalog_not_connectable")
+
+
+def local_settings(body, p, pid):
+    """Local mode needs an address; a new or changed target needs the code."""
+    body.account_id = None
+    if not body.host:
+        raise HTTPException(422)
+    if (
+        not pid
+        or p.connection != "local"
+        or p.serial != body.serial
+        or p.host != body.host
+        or body.reset
+        or (p.verify and not body.verify)
+    ) and not body.code:
+        raise HTTPException(422)
+
+
+def cloud_settings(body, db):
+    """Cloud mode is read-only over the account: no LAN address, code or FTPS."""
+    if not body.account_id or not db.get(m.CloudAccount, body.account_id):
+        raise HTTPException(422)
+    body.host, body.code, body.files, body.verify, body.reset = (
+        "",
+        "",
+        False,
+        False,
+        False,
+    )
+
+
 @router.delete("/printers/{pid}", status_code=204)
 def delete(pid: int, db: DB, user: Viewer):
     admin(user)
     with r.lock:
         p = get(db, m.Printer, pid)
+        for job in db.scalars(select(m.Job).filter_by(printer_id=pid)):
+            db.delete(job)
         for u in db.scalars(select(m.Ams).filter_by(printer_id=pid)):
             for slot in db.scalars(select(m.Slot).filter_by(ams_id=u.id)):
                 spool = db.scalar(select(m.Spool).filter_by(slot_id=slot.id))

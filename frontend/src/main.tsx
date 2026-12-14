@@ -55,8 +55,16 @@ import { Button } from "./ui/button";
 import "./style.css";
 import { Dashboard, History } from "./Dashboard";
 import { Labels, Scanner, Tools } from "./Tools";
-import { Printer, House, Database, ScanLine, QrCode } from "lucide-react";
+import {
+  Printer,
+  House,
+  Database,
+  ScanLine,
+  QrCode,
+  ChartLine,
+} from "lucide-react";
 import { Printers, useLive, Position } from "./Printers";
+import { Costs } from "./Costs";
 
 const icons = {
   spools: Disc3,
@@ -87,7 +95,7 @@ function Settings() {
     <div className="flex items-center gap-1">
       <Button
         variant="ghost"
-        aria-label={t("language")}
+        aria-label={t("language") + ": " + i18n.language.toUpperCase()}
         onClick={() => {
           localStorage.lang = i18n.language === "de" ? "en" : "de";
           i18n.changeLanguage(localStorage.lang);
@@ -253,12 +261,8 @@ function Page({
       nav("/" + k);
     },
   });
-  const need =
-    k === "spools" && !data.products.length
-      ? "products"
-      : k === "products" && !data.brands.length
-        ? "brands"
-        : null;
+  // Spools no longer need a filament first: the catalog picker creates one.
+  const need = k === "products" && !data.brands.length ? "brands" : null;
   const add = (
     <Button asChild>
       <Link to={"/" + k + "/new"}>
@@ -521,6 +525,10 @@ function App() {
             <Printer size={21} />
             {t("printers")}
           </NavLink>
+          <NavLink to="/costs" data-short={t("costs")}>
+            <ChartLine size={21} />
+            {t("costs")}
+          </NavLink>
           <NavLink to="/tools" data-short={t("shortTools")}>
             <Database size={21} />
             {t("tools")}
@@ -570,6 +578,10 @@ function App() {
                     write={role !== "reader"}
                   />
                 }
+              />
+              <Route
+                path="/costs"
+                element={<Costs admin={role === "admin"} />}
               />
               <Route path="/tools" element={<Tools role={role} />} />
               <Route path="/scan" element={<Scanner />} />

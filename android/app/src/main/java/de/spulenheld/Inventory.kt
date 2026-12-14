@@ -202,7 +202,12 @@ fun AmsPage(vm: StockViewModel) {
     Heading(tr("Drucker & AMS", "Printers & AMS"))
     if (data.devices.printers.isEmpty()) Text(tr("Noch keine Drucker eingerichtet", "No printers configured"))
     for (p in data.devices.printers) {
-        Text(p.name + " · " + if (vm.online) p.status else "offline", fontWeight = FontWeight.Bold)
+        val state = when {
+            p.connection == "none" -> tr("Ohne Verbindung", "Not connected")
+            vm.online -> p.status
+            else -> "offline"
+        }
+        Text(p.name + " · " + state, fontWeight = FontWeight.Bold)
         for (u in p.units) {
             Section {
                 Text((if (u.kind == "external") tr("Externe Spule", "External spool") else u.kind + " " + (u.index % 128 + 1)) + " · " + (u.temp?.display() ?: "–") + " °C · " + tr("Feuchte ", "Humidity ") + (u.humidity?.display() ?: "–"))

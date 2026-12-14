@@ -1,0 +1,301 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, t } from "./data";
+import { Button } from "./ui/button";
+
+export type CatalogEntry = {
+  id: number;
+  ref: string;
+  manufacturer: string;
+  name: string;
+  material: string;
+  weight: number;
+  spool_weight: number | null;
+  diameter: number;
+  colors: string[];
+  finish: string;
+};
+export type CatalogPick = {
+  product_id: number;
+  initial: number;
+  tare: number;
+  price: number | null;
+};
+type CatalogInfo = {
+  enabled: boolean;
+  count: number;
+  manufacturers: { name: string; count: number }[];
+  sources: { synced: number | null; status: string }[];
+};
+
+const MIN_QUERY = 2;
+const LIMIT = 40;
+const DEBOUNCE_MS = 250;
+// While the first download runs the catalog is empty; check again shortly.
+const EMPTY_POLL_MS = 15000;
+const SOURCES = [
+  ["Open Filament Database", "https://openfilamentdatabase.org"],
+  ["SpoolmanDB", "https://github.com/Donkie/SpoolmanDB"],
+];
+
+export function catalogPath(q: string, manufacturer: string): string {
+  const params = new URLSearchParams({ limit: String(LIMIT) });
+  if (q.trim()) params.set("q", q.trim());
+  if (manufacturer) params.set("manufacturer", manufacturer);
+  return "catalog?" + params.toString();
+}
+
+export function weight(grams: number): string {
+  const lang = document.documentElement.lang || undefined;
+  return grams >= 1000
+    ? (grams / 1000).toLocaleString(lang) + " kg"
+    : grams.toLocaleString(lang) + " g";
+}
+
+function swatch(colors: string[]): string {
+  return colors.length > 1
+    ? `linear-gradient(90deg, ${colors.join(", ")})`
+    : colors[0];
+}
+
+function useDebounced(value: string, delay: number): string {
+  const [settled, settle] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => settle(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return settled;
+}
+
+function Credit({ info, admin }: { info: CatalogInfo; admin: boolean }) {
+  const client = useQueryClient();
+  const sync = useMutation({
+    mutationFn: () => api("catalog/sync", "POST"),
+    onSuccess: async (data) => {
+      client.setQueryData(["catalog-info"], data);
+      await client.invalidateQueries({ queryKey: ["catalog"] });
+    },
+  });
+  const synced = Math.max(0, ...info.sources.map((s) => s.synced ?? 0));
+  const failed = info.sources.some((s) => s.status === "error");
+  const lang = document.documentElement.lang || undefined;
+  return (
+    <div className="catalog-credit">
+      <span>
+        {info.count.toLocaleString(lang)} {t("catalogEntries")} ·{" "}
+        {t("catalogSource")}:{" "}
+        {SOURCES.map(([name, url], i) => (
+          <span key={url}>
+            {i > 0 && ", "}
+            <a href={url} target="_blank" rel="noopener noreferrer">
+              {name}
+            </a>
+          </span>
+        ))}
+        {synced > 0 &&
+          ` · ${t("catalogSynced")} ${new Date(synced * 1000).toLocaleDateString(lang)}`}
+        {failed && ` · ${t("catalogFailed")}`}
+      </span>
+      {admin && (
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={sync.isPending}
+          onClick={() => sync.mutate()}
+        >
+          {sync.isPending ? t("loading") : t("catalogRefresh")}
+        </Button>
+      )}
+      {sync.error && <span role="alert">{sync.error.message}</span>}
+    </div>
+  );
+}
+
+function Results({
+  entries,
+  busy,
+  onChoose,
+}: {
+  entries: CatalogEntry[];
+  busy: boolean;
+  onChoose: (entry: CatalogEntry) => void;
+}) {
+  if (!entries.length) return null;
+  return (
+    <>
+      <ul className="catalog-results" aria-label={t("catalogResults")}>
+        {entries.map((e) => (
+          <li key={e.ref}>
+            <button type="button" disabled={busy} onClick={() => onChoose(e)}>
+              <span
+                className="catalog-swatch"
+                style={{ background: swatch(e.colors) }}
+                aria-hidden="true"
+              />
+              <span>
+                <strong>{e.manufacturer}</strong> {e.name}
+                <small>
+                  {[e.material, e.finish, weight(e.weight), e.diameter + " mm"]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  <span className="sr-only">
+                    {" "}
+                    · {t("color")} {e.colors.join(", ")}
+                  </span>
+                </small>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {entries.length >= LIMIT && <p>{t("catalogMore")}</p>}
+    </>
+  );
+}
+
+function Status({
+  active,
+  pending,
+  count,
+}: {
+  active: boolean;
+  pending: boolean;
+  count: number | undefined;
+}) {
+  // Announced politely so screen readers learn about new results.
+  const message = !active
+    ? ""
+    : pending
+      ? t("loading")
+      : count === 0
+        ? t("none")
+        : count !== undefined
+          ? `${count}${count >= LIMIT ? "+" : ""} ${t("catalogResults")}`
+          : "";
+  return (
+    <p aria-live="polite" className={count === 0 ? "" : "sr-only"}>
+      {message}
+    </p>
+  );
+}
+
+export function CatalogPicker({
+  onPick,
+  onPending,
+  productId,
+}: {
+  onPick: (pick: CatalogPick) => void;
+  onPending?: (pending: boolean) => void;
+  productId?: number | null;
+}) {
+  const client = useQueryClient();
+  const [q, setQ] = useState("");
+  const [maker, setMaker] = useState("");
+  const [picked, setPicked] = useState<{
+    entry: CatalogEntry;
+    product: number;
+  } | null>(null);
+  const query = useDebounced(q, DEBOUNCE_MS).trim();
+  const active = query.length >= MIN_QUERY || !!maker;
+  const info = useQuery<CatalogInfo>({
+    queryKey: ["catalog-info"],
+    queryFn: ({ signal }) => api("catalog/info", "GET", undefined, signal),
+    refetchInterval: (state) =>
+      state.state.data?.enabled && state.state.data.count === 0
+        ? EMPTY_POLL_MS
+        : false,
+  });
+  const session = useQuery<{ user?: { role?: string } }>({
+    queryKey: ["session"],
+    queryFn: () => api("session"),
+  });
+  const results = useQuery<CatalogEntry[]>({
+    queryKey: ["catalog", query, maker],
+    queryFn: ({ signal }) =>
+      api(catalogPath(query, maker), "GET", undefined, signal),
+    enabled: active,
+  });
+  const choose = useMutation({
+    mutationFn: (entry: CatalogEntry): Promise<CatalogPick> =>
+      api("catalog/use", "POST", { ref: entry.ref }),
+    onMutate: () => onPending?.(true),
+    onSuccess: async (pick, entry) => {
+      await client.invalidateQueries({ queryKey: ["inventory"] });
+      setPicked({ entry, product: pick.product_id });
+      onPick(pick);
+    },
+    onError: () => client.invalidateQueries({ queryKey: ["catalog"] }),
+    onSettled: () => onPending?.(false),
+  });
+  if (info.data && !info.data.enabled) return null;
+  const empty = info.data?.count === 0;
+  // Only confirm while the form still holds the picked filament.
+  const confirmed = picked && picked.product === productId ? picked : null;
+  return (
+    <section className="panel catalog" aria-labelledby="catalog-title">
+      <div className="catalog-head">
+        <h2 id="catalog-title">{t("catalogTitle")}</h2>
+        <Link to="/products/new">{t("catalogManual")}</Link>
+      </div>
+      {info.error && (
+        <p role="alert">
+          {t("failed")}{" "}
+          <Button type="button" variant="ghost" onClick={() => info.refetch()}>
+            {t("retry")}
+          </Button>
+        </p>
+      )}
+      {empty ? (
+        <p>{t("catalogEmpty")}</p>
+      ) : (
+        <div className="pair">
+          <label>
+            {t("catalogMaker")}
+            <select value={maker} onChange={(e) => setMaker(e.target.value)}>
+              <option value="">{t("catalogAllMakers")}</option>
+              {info.data?.manufacturers.map((m) => (
+                <option key={m.name} value={m.name}>
+                  {m.name} ({m.count})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t("catalogSearch")}
+            <input
+              type="search"
+              value={q}
+              maxLength={100}
+              placeholder={t("catalogHint")}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </label>
+        </div>
+      )}
+      <Status
+        active={active}
+        pending={results.isFetching}
+        count={results.data?.length}
+      />
+      {active && results.error && <p role="alert">{t("failed")}</p>}
+      {active && results.data && (
+        <Results
+          entries={results.data}
+          busy={choose.isPending}
+          onChoose={(entry) => choose.mutate(entry)}
+        />
+      )}
+      {choose.error && <p role="alert">{choose.error.message}</p>}
+      {confirmed && (
+        <p role="status">
+          {t("catalogPicked")}: {confirmed.entry.manufacturer}{" "}
+          {confirmed.entry.name} ({weight(confirmed.entry.weight)})
+        </p>
+      )}
+      {info.data && (
+        <Credit info={info.data} admin={session.data?.user?.role === "admin"} />
+      )}
+    </section>
+  );
+}
