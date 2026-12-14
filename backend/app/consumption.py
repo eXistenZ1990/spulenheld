@@ -1,4 +1,8 @@
-"""Book filament usage of finished prints from the sliced 3MF on the printer."""
+"""Book filament usage of finished prints from the sliced 3MF on the printer.
+
+The same file is read when a print starts to warn about spools that hold too
+little filament. Nothing here ever controls the printer.
+"""
 
 import ftplib
 import logging
@@ -7,6 +11,7 @@ import re
 import ssl
 import tempfile
 import threading
+import time
 import zipfile
 from collections import defaultdict
 from collections.abc import Callable
@@ -330,6 +335,192 @@ def book_pending(pid: int) -> None:
         threading.Thread(target=book, args=(job_id,), daemon=True).start()
 
 
+# Filament check at print start
+
+RETRY_SECONDS = 30
+DEFAULT_RESERVE = (10, 10)  # percent, grams
+RANK = {"short": 3, "backup": 2, "unknown": 1, "ok": 0}
+checking: set[int] = set()
+
+
+def check_pending(pid: int) -> list[int]:
+    """Start one check per unchecked running job of a local printer with file access."""
+    with Session(engine) as db:
+        p = db.get(m.Printer, pid)
+        if p is None or p.connection != "local" or not p.files:
+            return []
+        running = db.scalars(select(m.Job).filter_by(printer_id=pid, state="running"))
+        # Without a file or name there is nothing to download yet.
+        ids = [
+            job.id
+            for job in running
+            if job.check is None and (job.file or job.name != reports.UNNAMED)
+        ]
+    with busy_lock:
+        ids = [job_id for job_id in ids if job_id not in checking]
+    for job_id in ids:
+        threading.Thread(target=check, args=(job_id,), daemon=True).start()
+    return ids
+
+
+def check(job_id: int, fetch=download, pause=time.sleep) -> None:
+    with busy_lock:
+        if job_id in checking:
+            return
+        checking.add(job_id)
+    try:
+        try:
+            result = inspect(job_id, fetch, pause)
+        except Exception:  # noqa: BLE001 - a failed check must not affect booking
+            logger.warning("Filament check failed for job %s", job_id)
+            result = {"status": "unknown", "reason": "error", "items": []}
+        if result is not None:
+            store(job_id, result)
+    except Exception:  # noqa: BLE001 - keep the MQTT worker's thread pool clean
+        logger.warning("Filament check result not saved for job %s", job_id)
+    finally:
+        with busy_lock:
+            checking.discard(job_id)
+
+
+def inspect(job_id: int, fetch, pause) -> dict | None:
+    with Session(engine) as db:
+        job = db.get(m.Job, job_id)
+        if not job or job.state != "running" or job.check is not None:
+            return None
+        p = db.get(m.Printer, job.printer_id)
+        if p is None or p.connection != "local" or not p.files:
+            return None
+        # Slots the printer already reported as active win ties between identical
+        # filaments; allocate keeps this order for equal matches.
+        active = {e["slot_id"] for e in job.seen}
+        loaded = sorted(occupied(db, p.id), key=lambda e: e["slot_id"] not in active)
+        rules = db.get(m.Limits, 1)
+        reserve = (rules.reserve_pct, rules.reserve_grams) if rules else DEFAULT_RESERVE
+        target = Target(
+            p.host,
+            p.cipher().decrypt(p.encrypted_code).decode(),
+            p.certificate,
+            p.verify,
+        )
+    found = planned(job_id, target, fetch, pause)
+    if found is None:
+        return {"status": "unknown", "reason": "file", "items": []}
+    return evaluate(found, loaded, *reserve)
+
+
+def planned(job_id: int, target: Target, fetch, pause) -> list[dict] | None:
+    """Sliced filaments of the job. A file that is still being uploaded gets one retry.
+
+    File and name are read before each attempt: early reports may not carry them yet.
+    """
+    for attempt in range(2):
+        if attempt:
+            pause(RETRY_SECONDS)
+        with Session(engine) as db:
+            job = db.get(m.Job, job_id)
+            if job is None:
+                return None
+            file, name = job.file, job.name
+        try:
+            with fetch(target, candidates(file, name)) as archive:
+                return filaments(archive, plate_of(file))
+        except Exception:  # noqa: BLE001 - reported as an unknown check
+            logger.info("No slicing data for the check of %s", name or file)
+    return None
+
+
+def occupied(db, pid: int) -> list[dict]:
+    """Loaded AMS slots of a printer with their spool, if Spulenheld knows it."""
+    rows = db.execute(
+        select(m.Slot, m.Spool)
+        .join(m.Ams)
+        .outerjoin(m.Spool, m.Spool.slot_id == m.Slot.id)
+        .where(m.Ams.printer_id == pid)
+        .order_by(m.Ams.unit_index, m.Slot.slot_index)
+    )
+    loaded = []
+    for slot, spool in rows:
+        report = slot.report or {}
+        if spool is None and not report:
+            continue
+        product = db.get(m.Product, spool.product_id) if spool else None
+        loaded.append(
+            {
+                "slot_id": slot.id,
+                "spool_id": spool.id if spool else None,
+                "product_id": spool.product_id if spool else None,
+                "remaining": spool.remaining if spool else None,
+                "material": report.get("material")
+                or (product.material if product else ""),
+                "color": report.get("color")
+                or (product.colors[0] if product and product.colors else ""),
+            }
+        )
+    return loaded
+
+
+def evaluate(found: list[dict], loaded: list[dict], pct: int, grams: int) -> dict:
+    usage, _ = allocate(found, loaded, 1.0)
+    slots = {e["slot_id"]: e for e in loaded}
+    # A spool this print uses for another filament cannot also serve as a spare.
+    taken = {use["slot_id"] for use in usage}
+    spare = [e for e in loaded if e["slot_id"] not in taken]
+    items = [judge(use, slots.get(use["slot_id"]), spare, pct, grams) for use in usage]
+    status = max((i["state"] for i in items), key=RANK.__getitem__, default="unknown")
+    result: dict = {"status": status, "items": items}
+    if any(i["state"] == "unknown" for i in items):
+        result["reason"] = "slot"
+    return result
+
+
+def judge(use: dict, entry: dict | None, spare: list[dict], pct: int, grams: int):
+    need = use["grams"]
+    needed = round(max(need * (1 + pct / 100), need + grams), 2)
+    item = {
+        "slot_id": use["slot_id"],
+        "spool_id": use["spool_id"],
+        "material": use["material"],
+        "color": use["color"],
+        "planned": need,
+        "needed": needed,
+        "remaining": entry["remaining"] if entry else None,
+        "state": "unknown",
+        "backup": [],
+    }
+    if entry is None or entry["spool_id"] is None:
+        return item
+    if entry["remaining"] >= needed:
+        return {**item, "state": "ok"}
+    # The AMS can continue with an identical spool when auto refill is on.
+    spares = [
+        e
+        for e in spare
+        if e["product_id"] == entry["product_id"]
+        and e["spool_id"] not in (None, entry["spool_id"])
+    ]
+    total = entry["remaining"] + sum(e["remaining"] for e in spares)
+    return {
+        **item,
+        "state": "backup" if spares and total >= needed else "short",
+        "backup": [e["spool_id"] for e in spares],
+    }
+
+
+def store(job_id: int, result: dict) -> None:
+    with reports.lock, Session(engine) as db:
+        job = db.get(m.Job, job_id)
+        if not job or job.state != "running" or job.check is not None:
+            return
+        job.check = result
+        db.commit()
+        reports.changed()
+    # Imported here: notify depends on the printer module, which imports this one.
+    from . import notify
+
+    notify.wake()
+
+
 def present(job, cost=None):
     return {
         "id": job.id,
@@ -341,6 +532,7 @@ def present(job, cost=None):
         "started": job.started,
         "ended": job.ended,
         "usage": job.usage,
+        "check": job.check,
         "grams": round(sum(u.get("grams") or 0 for u in job.usage), 2),
         **(cost or {}),
     }

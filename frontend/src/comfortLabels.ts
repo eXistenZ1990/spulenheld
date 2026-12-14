@@ -119,7 +119,7 @@ export const comfortLabels = {
   unassignedUse: "Nicht zugeordnet|Not assigned",
   notifications: "Benachrichtigungen|Notifications",
   notifyHint:
-    "Neue Warnungen werden einmal an alle aktiven Kanäle gesendet: fast leer, Trocknung, Mindestbestand, AMS-Feuchte und Drucke zur Prüfung.|New alerts are sent once to every active channel: low weight, drying, minimum stock, AMS humidity and prints to review.",
+    "Neue Warnungen werden einmal an alle aktiven Kanäle gesendet: fast leer, Trocknung, Mindestbestand, AMS-Feuchte, Drucke zur Prüfung und zu wenig Filament beim Druckstart.|New alerts are sent once to every active channel: low weight, drying, minimum stock, AMS humidity, prints to review and too little filament at print start.",
   addChannel: "Kanal hinzufügen|Add channel",
   noChannels: "Noch kein Kanal eingerichtet.|No channel set up yet.",
   kind: "Art|Type",

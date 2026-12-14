@@ -273,11 +273,25 @@ fun AmsPage(vm: StockViewModel) {
     }
 }
 
+/** Whole grams without a decimal, others with one decimal. */
+fun grams(value: Double): String {
+    val rounded = Math.round(value * 10) / 10.0
+    return if (rounded % 1.0 == 0.0) rounded.toLong().toString() else rounded.toString()
+}
+
 @Composable
 fun Alerts(vm: StockViewModel) {
     val data = vm.stock
     Heading(tr("Warnungen", "Alerts") + " · " + data.alerts())
     if (data.alerts() == 0) Text(tr("Keine Warnungen", "No alerts"))
+    data.overview.short.forEach { job ->
+        val spools = job.items.joinToString("; ") { item ->
+            val spool = data.spools.find { it.id == item.spool_id }
+            val name = spool?.let { it.label() + " " + data.title(it.product_id) } ?: "–"
+            name + ": " + grams(item.remaining ?: 0.0) + tr(" g da, ", " g left, ") + grams(item.needed) + tr(" g gebraucht", " g needed")
+        }
+        Text(job.printer + " · " + job.name + " · " + tr("Filament reicht nicht", "Not enough filament") + " · " + spools)
+    }
     for (s in data.spools) {
         val issues = mutableListOf<String>()
         if (s.id in data.overview.low) issues.add(tr("Fast leer", "Low weight"))

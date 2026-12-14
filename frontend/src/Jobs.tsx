@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { History as Clock } from "lucide-react";
 import { api, date, lookup, t, title, type Inventory } from "./data";
 import { Button } from "./ui/button";
+import { FilamentCheck, type Check } from "./FilamentCheck";
 
 export type Use = {
   slot_id: number | null;
@@ -22,6 +23,7 @@ export type Job = {
   started: string;
   ended: string | null;
   usage: Use[];
+  check?: Check | null;
   grams: number;
   cost?: number;
   filament?: number;
@@ -216,6 +218,9 @@ export function Jobs({
                 </p>
               );
             })}
+            {job.state === "running" && job.check && (
+              <FilamentCheck check={job.check} data={data} />
+            )}
             {job.booking === "review" && <p>{t("reviewHint")}</p>}
             {write &&
               ["booked", "review"].includes(job.booking) &&

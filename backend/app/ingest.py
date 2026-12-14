@@ -78,3 +78,4 @@ def receive(pid: int, revision: int, raw: bytes, online: bool = False) -> None:
     data = payload.get("print")
     if isinstance(data, dict) and data.get("gcode_state"):
         consumption.book_pending(pid)
+        consumption.check_pending(pid)

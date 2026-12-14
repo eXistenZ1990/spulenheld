@@ -3,6 +3,7 @@ import { cloudLabels } from "./cloudLabels";
 import { catalogLabels } from "./catalogLabels";
 import { printerCatalogLabels } from "./printerCatalogLabels";
 import { costLabels } from "./costLabels";
+import { checkLabels } from "./checkLabels";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 export const sections = ["spools", "products", "brands", "locations"] as const;
@@ -28,6 +29,7 @@ const labels: Record<string, string> = {
   ...catalogLabels,
   ...printerCatalogLabels,
   ...costLabels,
+  ...checkLabels,
   spools: "Spulen|Spools",
   products: "Filamente|Filaments",
   brands: "Marken|Brands",

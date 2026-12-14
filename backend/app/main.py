@@ -58,6 +58,7 @@ async def startup(app):
             yield
         finally:
             stop.set()
+            notify.wake()
 
 
 app = FastAPI(lifespan=startup, title="Spulenheld", version="1.0")

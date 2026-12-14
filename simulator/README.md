@@ -31,7 +31,7 @@ docker compose -p spulenheld-demo --profile demo exec simulator python /demo/dem
 docker compose -p spulenheld-demo --profile demo exec simulator python /demo/demo.py print finish
 ```
 
-Statt finish beendet fail den Druck als abgebrochen. Der Platz muss eine Spule enthalten. Der Simulator teilt sich das Netz mit dem Broker, daher antworten MQTT (8883) und FTPS (990) unter demselben Druckerhost.
+Mit einem Gewicht über dem Rest der Spule, etwa `print 2 5000`, zeigt die Druckerkarte gleich nach dem Start „Filament reicht nicht“. Statt finish beendet fail den Druck als abgebrochen. Der Platz muss eine Spule enthalten. Der Simulator teilt sich das Netz mit dem Broker, daher antworten MQTT (8883) und FTPS (990) unter demselben Druckerhost.
 
 Die Nummer reicht von 1 bis 4. Die Modi sind empty, foreign, rfid (bekannte Kennung) und new (zweite Kennung). Der Simulator sendet bei jeder Änderung sowie auf pushall. Wird der Simulatorcontainer neu erstellt, startet er wieder mit der ursprünglichen Belegung. Das Datenvolume bleibt erhalten. Für einen frischen Browser-Test ein neues Demo-Projekt verwenden.
 

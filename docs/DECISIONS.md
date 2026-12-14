@@ -97,3 +97,14 @@
 - The ledger is cached per database, change version, newest event and price set. The page refreshes every minute and Home Assistant asks on each publish, while the full event scan only needs to run after a change.
 - Net-negative days (a correction larger than that day's use) draw as empty bars but stay in the totals, so the totals match the real weight loss.
 - The first AMS estimate of a spool is a calibration, not consumption: a newly detected RFID spool starts at its net weight and the next report sets the real fill level. Later estimates count, so installations that rely on AMS levels instead of print files still see their usage.
+
+
+## Filament check at print start
+
+- Spulenheld only warns. Pausing the print would need a printer control command, which the project rules out on purpose; the user decides whether to swap the spool.
+- The check runs automatically when the print starts instead of a manual 3MF upload before printing. Nobody has to remember it, and the sliced file on the printer is the one that is actually printed. The cost is that the warning comes during heat-up, not before sending the job.
+- Only local printers are checked, because only they offer read access to the sliced file. Cloud printers stay unchecked rather than guessing from the file name.
+- Slots are matched by material and nearest color like the booking. Bambu does not report which slot each filament will use at start, and reusing the booking's matcher keeps both results consistent. Among identical filaments the slot the printer already reports as active wins.
+- An identical product in another loaded slot turns short into a hint without a push message: Spulenheld cannot see whether AMS auto refill is on, and a push for a print that will likely continue would train users to ignore the alert.
+- The reserve is the larger of a percentage and a minimum in grams (default 10 % and 10 g), because both the remaining weight and the slicer grams are estimates, and a fixed percentage is too small for small prints.
+- A spool swapped mid-print does not trigger a second check. The warning stays until the job ends; re-checking on every slot change would mean downloading the file again for little gain.

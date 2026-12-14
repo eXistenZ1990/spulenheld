@@ -37,6 +37,8 @@ TEXT = {
         "shop": "{} nachkaufen: {} Spule(n) fehlen.",
         "humid": "{} · {}: Feuchtestufe {:g}.",
         "job": "Druck „{}“: Verbrauch bitte prüfen.",
+        "short": "Druck „{}“ auf {}: Filament reicht nicht. {}",
+        "shortItem": "{} hat {:g} g, gebraucht {:g} g",
     },
     "en": {
         "title": "Spulenheld: new alerts",
@@ -47,6 +49,8 @@ TEXT = {
         "shop": "Restock {}: {} spool(s) missing.",
         "humid": "{} · {}: humidity level {:g}.",
         "job": "Print “{}”: please review the usage.",
+        "short": "Print “{}” on {}: not enough filament. {}",
+        "shortItem": "{} has {:g} g, needs {:g} g",
     },
 }
 
@@ -66,11 +70,15 @@ def alerts(db) -> dict[str, str]:
     w = words()
     data = overview.summarize(db)
     products = {p.id: p for p in db.scalars(select(m.Product))}
-    ids = set(data["low"]) | set(data["dry"])
+    short = [i for job in data["short"] for i in job["items"]]
+    ids = set(data["low"]) | set(data["dry"]) | {i["spool_id"] for i in short}
     spools = {x.id: x for x in db.scalars(select(m.Spool).where(m.Spool.id.in_(ids)))}
 
     def label(sid):
-        spool = spools[sid]
+        # A check result can name a spool that was deleted during the print.
+        spool = spools.get(sid)
+        if spool is None:
+            return f"#{sid}"
         return f"S-{sid:04} {describe(products[spool.product_id])}"
 
     out = {}
@@ -92,6 +100,16 @@ def alerts(db) -> dict[str, str]:
             out[f"humid:{unit.id}"] = w["humid"].format(name, unit.kind, unit.humidity)
     for job in db.scalars(select(m.Job).filter_by(booking="review")):
         out[f"job:{job.id}"] = w["job"].format(job.name)
+    for item in data["short"]:
+        details = "; ".join(
+            w["shortItem"].format(
+                label(i["spool_id"]), round(i["remaining"], 1), round(i["needed"], 1)
+            )
+            for i in item["items"]
+        )
+        out[f"short:{item['id']}"] = w["short"].format(
+            item["name"], item["printer"], details + "."
+        )
     return out
 
 
@@ -200,9 +218,21 @@ def check(db) -> int:
     return len(delivered)
 
 
+# Set to run a check before the interval ends, e.g. when a print turns out short.
+nudge = threading.Event()
+
+
+def wake() -> None:
+    nudge.set()
+
+
 def loop(stop: threading.Event):
     seconds = int(os.getenv("NOTIFY_SECONDS", "60"))
-    while not stop.wait(seconds):
+    while True:
+        nudge.wait(seconds)
+        nudge.clear()
+        if stop.is_set():
+            return
         try:
             with Session(engine) as db:
                 check(db)

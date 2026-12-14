@@ -5,7 +5,7 @@ test.skip(!process.env.DEMO_PROJECT, "Requires isolated Compose demo");
 test("live RFID, manual assignment, removal, return and one-click registration", async ({
   page,
 }) => {
-  const simulate = (n: number, mode: string) =>
+  const simulate = (...args: (string | number)[]) =>
     execFileSync(
       "docker",
       [
@@ -19,8 +19,7 @@ test("live RFID, manual assignment, removal, return and one-click registration",
         "simulator",
         "python",
         "/demo/demo.py",
-        String(n),
-        mode,
+        ...args.map(String),
       ],
       { cwd: ".." },
     );
@@ -55,6 +54,13 @@ test("live RFID, manual assignment, removal, return and one-click registration",
   await expect(slot(4)).toContainText("Neue Bambu-Spule erkannt");
   await slot(4).click();
   await expect(slot(4)).toContainText("S-0003");
+  // A print that needs more filament than the spool holds is flagged at start.
+  simulate("print", 4, 5000);
+  await expect(page.getByRole("alert")).toContainText("Filament reicht nicht", {
+    timeout: 20000,
+  });
+  await expect(page.getByText(/S-0003 .*5\.500 g gebraucht/)).toBeVisible();
+  simulate("print", "fail");
   await page.setViewportSize({ width: 375, height: 812 });
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),

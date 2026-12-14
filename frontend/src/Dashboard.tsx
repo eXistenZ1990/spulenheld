@@ -13,6 +13,7 @@ import {
 import { api, date, t, lookup, title, type Inventory } from "./data";
 import { query, unitName } from "./Printers";
 import { Button } from "./ui/button";
+import { needText, type CheckItem } from "./FilamentCheck";
 type Entry = {
   id: number;
   spool_id: number;
@@ -20,7 +21,20 @@ type Entry = {
   created: string;
   data: { remaining: number };
 };
-type Limits = { grams: number; days: number; humidity: number };
+type Limits = {
+  grams: number;
+  days: number;
+  humidity: number;
+  reserve_pct: number;
+  reserve_grams: number;
+};
+type ShortJob = {
+  id: number;
+  name: string;
+  printer_id: number;
+  printer: string;
+  items: CheckItem[];
+};
 type Overview = {
   count: number;
   grams: number;
@@ -30,6 +44,7 @@ type Overview = {
   low: number[];
   dry: number[];
   shopping: { id: number; stock: number; need: number }[];
+  short?: ShortJob[];
   events: Entry[];
   limits: Limits;
 };
@@ -127,6 +142,13 @@ export function History({ id }: { id: number }) {
     </section>
   );
 }
+const RULES = [
+  ["grams", 0, 100000],
+  ["days", 0, 36500],
+  ["humidity", 1, 5],
+  ["reserve_pct", 0, 100],
+  ["reserve_grams", 0, 500],
+] as const;
 function Rules({ limits }: { limits: Limits }) {
   const client = useQueryClient();
   const mutation = useMutation({
@@ -143,14 +165,14 @@ function Rules({ limits }: { limits: Limits }) {
           mutation.mutate(Object.fromEntries(new FormData(e.currentTarget)));
         }}
       >
-        {(["grams", "days", "humidity"] as const).map((key) => (
+        {RULES.map(([key, min, max]) => (
           <label key={key}>
             {t(key === "humidity" ? "humidityLimit" : key)}
             <input
               name={key}
               type="number"
-              min={key === "humidity" ? 1 : 0}
-              max={key === "humidity" ? 5 : key === "days" ? 36500 : 100000}
+              min={min}
+              max={max}
               required
               defaultValue={limits[key]}
               onChange={() => mutation.reset()}
@@ -195,7 +217,9 @@ export function Dashboard({
       .map((s) => ({ p, u, s })),
   );
   const materials = Object.entries(o.materials).sort((a, b) => b[1] - a[1]);
-  const alerts = o.low.length + o.dry.length + wet.length + o.shopping.length;
+  const short = o.short ?? [];
+  const alerts =
+    o.low.length + o.dry.length + wet.length + o.shopping.length + short.length;
   return (
     <div className="dashboard">
       <div className="flex items-center justify-between flex-wrap gap-3">
@@ -279,6 +303,14 @@ export function Dashboard({
             {t("alerts")} <small>{alerts}</small>
           </h2>
           {!alerts && <p>{t("noAlerts")}</p>}
+          {short.map((job) => (
+            <Link className="line" to="/printers" key={"short" + job.id}>
+              <span>
+                {job.printer} · {job.name} · {t("checkShort")}
+              </span>
+              <b>{job.items.map((i) => needText(data, i)).join("; ")}</b>
+            </Link>
+          ))}
           {(["low", "dry"] as const).map((key) =>
             o[key].map((id) => {
               const r = lookup(data, "spools", id);

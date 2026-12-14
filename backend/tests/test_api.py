@@ -168,6 +168,16 @@ def test_overview(client):
     assert info["shopping"] == [{"id": 1, "stock": 1, "need": 1}]
     assert client.put("limits", json={"grams": 10, "days": 0}).status_code == 200
     assert client.get("overview").json()["low"] == []
+    limits = client.get("overview").json()["limits"]
+    assert (limits["reserve_pct"], limits["reserve_grams"]) == (10, 10)
+    body = {"grams": 10, "days": 0, "reserve_pct": 20, "reserve_grams": 5}
+    assert client.put("limits", json=body).status_code == 200
+    # Forms that omit the reserve keep it.
+    assert client.put("limits", json={"grams": 10, "days": 0}).status_code == 200
+    limits = client.get("overview").json()["limits"]
+    assert (limits["reserve_pct"], limits["reserve_grams"]) == (20, 5)
+    for bad in ({"reserve_pct": 101}, {"reserve_pct": -1}, {"reserve_grams": 501}):
+        assert client.put("limits", json=bad).status_code == 422
     for kind in ["spools", "locations"]:
         response = client.post(
             "labels", json={"kind": kind, "ids": [1], "sheet": kind == "locations"}
@@ -422,3 +432,29 @@ def test_restore_keeps_values_when_rows_have_different_columns(client):
     client.post("login", json=admin)
     restored = client.get("printers").json()["printers"]
     assert [p["connection"] for p in restored] == ["local", "none"]
+
+
+def test_restore_fills_the_filament_reserve_of_older_backups(client):
+    import json
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from app import backups
+
+    body = {"grams": 50, "reserve_pct": 30, "reserve_grams": 25}
+    assert client.put("limits", json=body).status_code == 200
+    raw = client.get("backups/" + client.post("backups").json()["name"]).content
+    with ZipFile(BytesIO(backups.cipher().decrypt(raw))) as archive:
+        obj = json.loads(archive.read("database.json"))
+    for row in obj["tables"]["limits"]:
+        del row["reserve_pct"], row["reserve_grams"]
+    buf = BytesIO()
+    with ZipFile(buf, "w") as archive:
+        archive.writestr("database.json", json.dumps(obj))
+    older = backups.cipher().encrypt(buf.getvalue())
+    headers = {"Content-Type": "application/octet-stream"}
+    assert client.post("restore", content=older, headers=headers).status_code == 200
+    client.post("login", json=admin)
+    limits = client.get("overview").json()["limits"]
+    assert limits["grams"] == 50
+    assert (limits["reserve_pct"], limits["reserve_grams"]) == (10, 10)

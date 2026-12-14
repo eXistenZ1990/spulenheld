@@ -27,6 +27,12 @@ class Thresholds(Input):
     humidity: int = Field(default=4, ge=1, le=5)
     days: int = Field(default=30, ge=0, le=36500)
     kwh_price: float | None = Field(default=None, ge=0, le=10)
+    reserve_pct: int = Field(default=10, ge=0, le=100)
+    reserve_grams: int = Field(default=10, ge=0, le=500)
+
+
+# Edited in other forms: a request that omits them keeps the stored values.
+KEPT = ("kwh_price", "reserve_pct", "reserve_grams")
 
 
 @router.put("/limits")
@@ -34,9 +40,10 @@ def limits(body: Thresholds, user: Viewer, db: DB):
     admin(user)
     values = body.model_dump()
     current = db.get(m.Limits, 1)
-    # Forms that only edit the alert thresholds keep the electricity price.
-    if "kwh_price" not in body.model_fields_set and current:
-        values["kwh_price"] = current.kwh_price
+    if current:
+        for key in KEPT:
+            if key not in body.model_fields_set:
+                values[key] = getattr(current, key)
     body = Thresholds(**values)
     db.merge(m.Limits(id=1, **values))
     db.commit()
@@ -88,6 +95,7 @@ def summarize(db):
         if stock[p.id] < p.minimum
     ]
     events = list(db.scalars(select(m.Event).order_by(m.Event.id.desc()).limit(10)))
+    short = short_jobs(db)
     return {
         "count": sum(stock.values()),
         "grams": round(weight, 2),
@@ -97,9 +105,30 @@ def summarize(db):
         "low": low,
         "dry": dry,
         "shopping": shopping,
+        "short": short,
         "limits": rules,
         "events": events,
     }
+
+
+def short_jobs(db) -> list[dict]:
+    """Running prints whose filament check found a spool without enough filament."""
+    out = []
+    for job in db.scalars(select(m.Job).filter_by(state="running").order_by(m.Job.id)):
+        check = job.check or {}
+        if check.get("status") != "short":
+            continue
+        printer = db.get(m.Printer, job.printer_id)
+        out.append(
+            {
+                "id": job.id,
+                "name": job.name,
+                "printer_id": job.printer_id,
+                "printer": printer.name if printer else "",
+                "items": [i for i in check.get("items", []) if i["state"] == "short"],
+            }
+        )
+    return out
 
 
 class Labels(Input):

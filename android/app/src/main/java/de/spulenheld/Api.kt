@@ -76,7 +76,9 @@ data class Printer(val id: Int, val name: String, val status: String, val units:
 data class Devices(val printers: List<Printer> = emptyList(), val removed: List<Int> = emptyList())
 data class Need(val id: Int, val need: Int)
 data class Limits(val humidity: Int = 4)
-data class Overview(val low: List<Int> = emptyList(), val dry: List<Int> = emptyList(), val shopping: List<Need> = emptyList(), val limits: Limits = Limits())
+data class ShortItem(val spool_id: Int? = null, val remaining: Double? = null, val needed: Double = 0.0)
+data class ShortJob(val id: Int = 0, val name: String = "", val printer: String = "", val items: List<ShortItem> = emptyList())
+data class Overview(val low: List<Int> = emptyList(), val dry: List<Int> = emptyList(), val shopping: List<Need> = emptyList(), val short: List<ShortJob> = emptyList(), val limits: Limits = Limits())
 data class Stock(
     val brands: List<Brand> = emptyList(),
     val products: List<Product> = emptyList(),
@@ -105,7 +107,7 @@ data class Stock(
         return place(s.location_id)
     }
     fun replace(spool: Spool, old: Int = spool.id) = copy(spools = listOf(spool) + spools.filter { it.id != old && it.id != spool.id })
-    fun alerts(): Int = overview.low.size + overview.dry.size + overview.shopping.size + devices.printers.filter { it.status == "online" }.sumOf { it.units.count { u -> (u.humidity ?: 0.0) >= overview.limits.humidity } }
+    fun alerts(): Int = overview.low.size + overview.dry.size + overview.shopping.size + overview.short.size + devices.printers.filter { it.status == "online" }.sumOf { it.units.count { u -> (u.humidity ?: 0.0) >= overview.limits.humidity } }
 }
 
 interface Api {

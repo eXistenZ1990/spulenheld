@@ -1106,3 +1106,13 @@ main a:hover .summary {
     font-size: 0.78rem;
   }
 }
+.badge.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+}
+.badge.check.short,
+.badge.check.backup {
+  border: 2px solid currentColor;
+}

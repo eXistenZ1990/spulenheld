@@ -274,6 +274,7 @@ def finish(db, modified):
 
 RUNNING = {"PREPARE", "RUNNING", "PAUSE", "SLICING"}
 DONE = {"FINISH": "finished", "FAILED": "failed", "IDLE": "failed"}
+UNNAMED = "?"  # a job opened before the printer reported a file or name
 
 
 def text(value, limit):
@@ -312,7 +313,7 @@ def track(db, p, data):
         if not job:
             job = m.Job(
                 printer_id=p.id,
-                name=name or posixpath.basename(file) or "?",
+                name=name or posixpath.basename(file) or UNNAMED,
                 file=file,
                 task=task,
                 state="running",
@@ -323,9 +324,14 @@ def track(db, p, data):
             db.add(job)
             db.flush()
             modified = True
-        elif (file and not job.file) or (task and not job.task):
+        elif (
+            (file and not job.file)
+            or (task and not job.task)
+            or (name and job.name == UNNAMED)
+        ):
             job.file = job.file or file
             job.task = job.task or task
+            job.name = name if job.name == UNNAMED and name else job.name
             modified = True
     elif state in DONE and job:
         if state == "FINISH":

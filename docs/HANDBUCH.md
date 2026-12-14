@@ -18,7 +18,7 @@ Oben rechts wechseln die Schaltflächen die Sprache (DE/EN) und das Farbschema (
 
 ![Übersicht mit Bestand, Warnungen, Einkaufsliste und belegten Plätzen](handbuch/dashboard.png)
 
-Die Übersicht zeigt Anzahl, Gewicht und Restwert des Bestands, Spulen nach Material, offene Warnungen, die Einkaufsliste, alle belegten AMS-Plätze und die letzten Aktivitäten. Admins ändern unter **Warnschwellen** die Grenzen für „fast leer", AMS-Feuchte und Trocknung.
+Die Übersicht zeigt Anzahl, Gewicht und Restwert des Bestands, Spulen nach Material, offene Warnungen, die Einkaufsliste, alle belegten AMS-Plätze und die letzten Aktivitäten. Admins ändern unter **Warnschwellen** die Grenzen für „fast leer", AMS-Feuchte, Trocknung und die Reserve beim Druckstart (siehe [Reicht die Spule?](#reicht-die-spule)).
 
 ## Spulen
 
@@ -74,6 +74,17 @@ Spulenheld erfasst jeden Druck mit Name, Start, Fortschritt und den genutzten Pl
 - Der Zugriff auf die Druckdatei läuft lesend über FTPS (Port 990) mit dem gleichen Zugangscode und dem gespeicherten Zertifikat. Er lässt sich pro Drucker unter **Bearbeiten** mit „Verbrauch aus Druckdateien lesen" abschalten. Dann wird jeder Druck zur Prüfung vorgelegt.
 - Drucke, die liefen, während Spulenheld nicht verbunden war, werden nicht erfasst.
 
+### Reicht die Spule?
+
+Sobald ein Druck startet, liest Spulenheld die Druckdatei und vergleicht die geplanten Gramm mit dem Restgewicht der Spulen im AMS. Das Ergebnis steht beim laufenden Druck auf der Druckerkarte:
+
+- **Filament reicht:** Alles in Ordnung.
+- **Filament reicht nicht:** Eine Spule hat weniger als geplant plus Reserve. Die Warnung erscheint in der Übersicht, in der App und als Benachrichtigung, meist noch während der Drucker aufheizt. Tausche die Spule rechtzeitig oder pausiere den Druck am Drucker. Spulenheld selbst steuert den Drucker nicht.
+- **Knapp, Ersatzspule im AMS:** Die Spule allein reicht nicht, aber eine gleiche Spule in einem anderen Platz deckt den Rest. Das AMS wechselt nur, wenn die automatische Nachfüllung am Drucker eingeschaltet ist. Dafür gibt es keine Benachrichtigung.
+- **Nicht prüfbar:** Die Druckdatei war nicht lesbar oder ein Filament passte zu keiner bekannten Spule.
+
+Die Reserve stellen Admins in der Übersicht unter **Warnschwellen** ein: **Reserve beim Druckstart (%)** und **Mindestreserve beim Druckstart (g)**. Der größere Wert gilt, Standard sind 10 % und 10 g. Geprüft werden nur lokal verbundene Drucker mit eingeschaltetem „Verbrauch aus Druckdateien lesen“.
+
 Auf dem Smartphone bleibt die AMS-Ansicht vollständig bedienbar:
 
 ![Druckeransicht auf dem Smartphone](handbuch/mobile-printers.png)
@@ -114,7 +125,7 @@ Warnungen erscheinen in der Übersicht und in der App. Admins richten unter **Da
 | Webhook | Beliebige HTTP(S)-Adresse | POST mit JSON `{title, message, alerts[{key, text}]}`, optional Bearer-Token |
 | E-Mail | Empfängeradresse | SMTP-Zugang über `.env` (siehe README) |
 
-**Test senden** prüft einen Kanal sofort. Neue Warnungen werden etwa einmal pro Minute gesammelt und je Warnung nur einmal gemeldet: fast leer, Trocknung fällig, Mindestbestand unterschritten, AMS-Feuchte hoch und Drucke zur Prüfung. Eine behobene Warnung wird erneut gemeldet, wenn sie wiederkommt. Schlägt die Zustellung an einem Kanal fehl, versucht Spulenheld es für diesen Kanal beim nächsten Durchlauf erneut. Der Status am Kanal zeigt das letzte Ergebnis.
+**Test senden** prüft einen Kanal sofort. Neue Warnungen werden etwa einmal pro Minute gesammelt und je Warnung nur einmal gemeldet: fast leer, Trocknung fällig, Mindestbestand unterschritten, AMS-Feuchte hoch, Drucke zur Prüfung und Drucke, für die das Filament nicht reicht. Eine behobene Warnung wird erneut gemeldet, wenn sie wiederkommt. Schlägt die Zustellung an einem Kanal fehl, versucht Spulenheld es für diesen Kanal beim nächsten Durchlauf erneut. Der Status am Kanal zeigt das letzte Ergebnis.
 
 ## Home Assistant
 

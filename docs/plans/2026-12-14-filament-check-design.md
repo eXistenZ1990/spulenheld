@@ -1,6 +1,6 @@
 # Filament check at print start ("Reicht die Spule?")
 
-Status: design approved 2026-12-14, not implemented.
+Status: design approved and implemented 2026-12-14. The unknown reason is shown as visible text instead of a tooltip, and the Android app lists short prints among its alerts. After review: active slots win ties, spares used by the same print do not count, jobs wait for a file or name, and a deleted spool no longer breaks notifications.
 
 ## Goal
 

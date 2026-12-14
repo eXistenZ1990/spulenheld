@@ -104,3 +104,86 @@ it("shows the cost of a booked print", async () => {
   );
   expect(await screen.findByText(/1,12/)).toBeTruthy();
 });
+
+const item = {
+  slot_id: 1,
+  spool_id: 3,
+  material: "PLA",
+  color: "#FF0000",
+  planned: 120,
+  needed: 132,
+  remaining: 85,
+  backup: [],
+};
+
+function renderRunning(check: Job["check"]) {
+  const running: Job = {
+    ...job,
+    state: "running",
+    booking: "open",
+    progress: 2,
+    ended: null,
+    usage: [],
+    check,
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        new Response(JSON.stringify([running]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    ),
+  );
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <Jobs printer={1} data={data} write={false} />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+}
+
+it("confirms a running print with enough filament", async () => {
+  renderRunning({ status: "ok", items: [{ ...item, state: "ok" }] });
+  expect(await screen.findByText("Filament reicht")).toBeTruthy();
+  expect(screen.queryByText(/gebraucht/)).toBeNull();
+});
+
+it("warns about a running print that lacks filament", async () => {
+  renderRunning({ status: "short", items: [{ ...item, state: "short" }] });
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "Filament reicht nicht",
+  );
+  expect(
+    screen.getByText("S-0003 · Basic · PLA: 85 g da, 132 g gebraucht"),
+  ).toBeTruthy();
+});
+
+it("names the spare spool when the AMS can continue", async () => {
+  renderRunning({
+    status: "backup",
+    items: [{ ...item, state: "backup", backup: [3] }],
+  });
+  expect(await screen.findByText("Knapp, Ersatzspule im AMS")).toBeTruthy();
+  expect(screen.getByText(/Ersatz: S-0003/)).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("explains why a print could not be checked", async () => {
+  renderRunning({ status: "unknown", reason: "file", items: [] });
+  expect(
+    await screen.findByText("Nicht prüfbar · Druckdatei nicht lesbar"),
+  ).toBeTruthy();
+});
+
+it("rounds weights in the check", async () => {
+  renderRunning({
+    status: "short",
+    items: [{ ...item, state: "short", remaining: 12.300000000000001 }],
+  });
+  expect(
+    await screen.findByText("S-0003 · Basic · PLA: 12,3 g da, 132 g gebraucht"),
+  ).toBeTruthy();
+});

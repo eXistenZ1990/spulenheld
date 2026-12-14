@@ -175,3 +175,20 @@ def test_a_failed_channel_still_gets_the_alert_later(client, inbox):  # noqa: F8
     finally:
         sessions.close()
     assert keys == [f"{channels[0]['id']}:low:1"]
+
+
+def test_wake_runs_a_check_before_the_interval(monkeypatch):
+    monkeypatch.setenv("NOTIFY_SECONDS", "3600")
+    checked = threading.Event()
+    monkeypatch.setattr(notify, "check", lambda db: checked.set())
+    stop = threading.Event()
+    worker = threading.Thread(target=notify.loop, args=(stop,), daemon=True)
+    worker.start()
+    notify.wake()
+    try:
+        assert checked.wait(5)
+    finally:
+        stop.set()
+        notify.wake()
+        worker.join(5)
+    assert not worker.is_alive()

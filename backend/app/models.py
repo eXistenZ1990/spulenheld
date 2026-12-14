@@ -147,6 +147,9 @@ class Limits(Entity):
     days: M[int]
     # Electricity price in EUR per kWh for print energy costs.
     kwh_price: M[float | None]
+    # Safety margin of the filament check at print start: the larger one applies.
+    reserve_pct: M[int] = col(default=10, server_default="10")
+    reserve_grams: M[int] = col(default=10, server_default="10")
 
 
 class Location(Entity):
@@ -294,6 +297,8 @@ class Job(Entity):
     ended: M[datetime | None]
     seen: M[list] = col(JSON, default=list)
     usage: M[list] = col(JSON, default=list)
+    # Filament check at print start: {status, reason?, items}. None until checked.
+    check: M[dict | None] = col(JSON)
 
 
 class Channel(Entity):

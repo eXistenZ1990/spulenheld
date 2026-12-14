@@ -93,6 +93,20 @@ class LogicTest {
     }
 
     @Test
+    fun `alerts count prints without enough filament`() {
+        val short = ShortJob(9, "Halterung", "P1S", listOf(ShortItem(3, 85.0, 132.0)))
+        val withShort = stock.copy(overview = stock.overview.copy(short = listOf(short)))
+        assertEquals(3, withShort.alerts())
+    }
+
+    @Test
+    fun `grams drop needless decimals`() {
+        assertEquals("85", grams(85.0))
+        assertEquals("12.3", grams(12.300000000000001))
+        assertEquals("132", grams(131.996))
+    }
+
+    @Test
     fun `pending edits map local ids to creations`() {
         val created = Pending(profile = "p", operation = "op", localId = -1, json = Network.gson.toJson(Spool(id = -1, product_id = 1)))
         assertNull(created.edit().spool_id)

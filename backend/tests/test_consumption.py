@@ -341,3 +341,379 @@ def test_a_broken_booking_goes_to_review_instead_of_retrying(env, monkeypatch):
     assert job.usage == [
         {"slot_id": 1, "spool_id": job.seen[0]["spool_id"], "grams": None}
     ]
+
+
+# Filament check at print start
+
+
+def set_remaining(engine, sid, grams):
+    with Session(engine) as s:
+        s.get(m.Spool, sid).remaining = grams
+        s.commit()
+
+
+def start(env):
+    engine, db, p, _ = env
+    reports.apply_report(db, p, report("RUNNING"))
+    return job_of(engine).id
+
+
+def sliced(*items):
+    return lambda target, paths: threemf((2, list(items)))
+
+
+def test_print_start_check_passes_when_the_spool_has_enough(env):
+    engine, _, _, (red, _) = env
+    job = start(env)
+    consumption.check(job, sliced(("PLA", "#FF0000", 100)))
+    check = job_of(engine).check
+    assert check["status"] == "ok"
+    assert check["items"] == [
+        {
+            "slot_id": 1,
+            "spool_id": red,
+            "material": "PLA",
+            "color": "#FF0000",
+            "planned": 100,
+            "needed": 110,
+            "remaining": 500,
+            "state": "ok",
+            "backup": [],
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("planned", "remaining", "state"),
+    [
+        (100, 110, "ok"),  # 10 % reserve, exactly on the limit
+        (100, 109.9, "short"),
+        (50, 60, "ok"),  # the 10 g reserve is larger than 10 %
+        (50, 59, "short"),
+    ],
+)
+def test_the_reserve_uses_the_larger_of_percent_and_grams(
+    env, planned, remaining, state
+):
+    engine, _, _, (red, _) = env
+    set_remaining(engine, red, remaining)
+    job = start(env)
+    consumption.check(job, sliced(("PLA", "#FF0000", planned)))
+    assert job_of(engine).check["status"] == state
+
+
+def test_reserve_comes_from_the_limits(env):
+    engine, _, _, (red, _) = env
+    with Session(engine) as s:
+        s.add(
+            m.Limits(
+                id=1, grams=100, humidity=4, days=30, reserve_pct=0, reserve_grams=0
+            )
+        )
+        s.commit()
+    set_remaining(engine, red, 100)
+    consumption.check(start(env), sliced(("PLA", "#FF0000", 100)))
+    assert job_of(engine).check["status"] == "ok"
+
+
+def add_spare(env, color="FF0000FF"):
+    """A third tray with another spool of the red filament."""
+    engine, db, p, (red, _) = env
+    tray = {"id": "2", "tray_type": "PLA", "tray_color": color}
+    reports.apply_report(
+        db, p, {"print": {"ams": {"ams": [{"id": "0", "tray": [tray]}]}}}
+    )
+    with Session(engine) as s:
+        product = s.get(m.Spool, red).product_id
+        spare = m.Spool(
+            product_id=product,
+            initial=1000,
+            tare=200,
+            remaining=300,
+            supplier="",
+            batch="",
+            status="active",
+            notes="",
+        )
+        s.add(spare)
+        s.flush()
+        slot = s.scalars(select(m.Slot).filter_by(slot_index=2)).one()
+        reports.attach(s, spare, slot)
+        s.commit()
+        return spare.id
+
+
+def test_an_identical_spool_in_another_slot_is_a_backup(env):
+    engine, _, _, (red, _) = env
+    spare = add_spare(env)
+    set_remaining(engine, red, 50)
+    consumption.check(start(env), sliced(("PLA", "#FF0000", 100)))
+    check = job_of(engine).check
+    assert check["status"] == "backup"
+    assert check["items"][0]["spool_id"] == red
+    assert check["items"][0]["backup"] == [spare]
+
+
+def test_other_filaments_are_no_backup(env):
+    engine, _, _, (red, _) = env
+    set_remaining(engine, red, 50)
+    consumption.check(start(env), sliced(("PLA", "#FF0000", 100)))
+    check = job_of(engine).check
+    assert check["status"] == "short"
+    assert check["items"][0]["backup"] == []
+
+
+def test_unreadable_files_are_retried_once_then_unknown(env):
+    engine, *_ = env
+    calls, pauses = [], []
+
+    def fail(target, paths):
+        calls.append(paths)
+        raise FileNotFoundError
+
+    consumption.check(start(env), fail, pause=pauses.append)
+    assert len(calls) == 2 and pauses == [consumption.RETRY_SECONDS]
+    assert job_of(engine).check == {"status": "unknown", "reason": "file", "items": []}
+
+
+def test_a_late_file_is_found_on_the_retry(env):
+    engine, *_ = env
+    attempts = []
+
+    def late(target, paths):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise FileNotFoundError
+        return threemf((2, [("PLA", "#FF0000", 10)]))
+
+    consumption.check(start(env), late, pause=lambda s: None)
+    assert job_of(engine).check["status"] == "ok"
+
+
+def test_filaments_without_a_matching_spool_are_unknown(env):
+    engine, *_ = env
+    consumption.check(start(env), sliced(("ABS", "#000000", 10)))
+    check = job_of(engine).check
+    assert check["status"] == "unknown" and check["reason"] == "slot"
+    assert check["items"][0]["state"] == "unknown"
+
+
+def test_short_wins_over_unknown_and_backup(env):
+    engine, _, _, (red, _) = env
+    set_remaining(engine, red, 5)
+    sliced_two = sliced(("PLA", "#FF0000", 100), ("ABS", "#000000", 10))
+    consumption.check(start(env), sliced_two)
+    check = job_of(engine).check
+    assert check["status"] == "short"
+    assert [i["state"] for i in check["items"]] == ["short", "unknown"]
+
+
+def test_a_result_for_a_finished_job_is_discarded(env):
+    engine, db, p, _ = env
+    job = start(env)
+
+    def finish_meanwhile(target, paths):
+        reports.apply_report(db, p, report("FINISH"))
+        return threemf((2, [("PLA", "#FF0000", 10)]))
+
+    consumption.check(job, finish_meanwhile)
+    assert job_of(engine).check is None
+
+
+def test_a_job_is_checked_only_once(env):
+    engine, *_ = env
+    job = start(env)
+    entered, release = threading.Event(), threading.Event()
+    calls = []
+
+    def slow(target, paths):
+        calls.append(1)
+        entered.set()
+        release.wait(5)
+        return threemf((2, [("PLA", "#FF0000", 10)]))
+
+    worker = threading.Thread(target=consumption.check, args=(job, slow))
+    worker.start()
+    assert entered.wait(5)
+    consumption.check(job, slow)  # a second report while the first check runs
+    release.set()
+    worker.join(5)
+    consumption.check(job, slow)  # already checked
+    assert len(calls) == 1 and job_of(engine).check["status"] == "ok"
+
+
+def test_check_pending_starts_only_for_local_printers_with_files(env, monkeypatch):
+    engine, _, p, _ = env
+    job = start(env)
+    monkeypatch.setattr(consumption, "check", lambda job_id: None)
+    assert consumption.check_pending(p.id) == [job]
+    for change in ({"files": False}, {"connection": "cloud"}):
+        with Session(engine) as s:
+            printer = s.get(m.Printer, p.id)
+            printer.files, printer.connection = True, "local"
+            for key, value in change.items():
+                setattr(printer, key, value)
+            s.commit()
+        assert consumption.check_pending(p.id) == []
+
+
+def test_check_pending_skips_checked_jobs(env, monkeypatch):
+    _, _, p, _ = env
+    consumption.check(start(env), sliced(("PLA", "#FF0000", 10)))
+    monkeypatch.setattr(consumption, "check", lambda job_id: None)
+    assert consumption.check_pending(p.id) == []
+
+
+def test_reports_with_a_print_state_start_the_check(env, monkeypatch):
+    import json
+
+    from app import ingest
+
+    engine, _, p, _ = env
+    monkeypatch.setattr(ingest, "engine", engine)
+    calls = []
+    monkeypatch.setattr(consumption, "book_pending", lambda pid: None)
+    monkeypatch.setattr(consumption, "check_pending", calls.append)
+    ingest.receive(p.id, p.revision, json.dumps(report("RUNNING")).encode())
+    assert calls == [p.id]
+
+
+def test_short_prints_raise_an_alert_until_they_end(env):
+    from app import notify, overview
+
+    engine, db, p, (red, _) = env
+    set_remaining(engine, red, 85)
+    job = start(env)
+    consumption.check(job, sliced(("PLA", "#FF0000", 120)))
+    with Session(engine) as s:
+        short = overview.summarize(s)["short"]
+        assert short == [
+            {
+                "id": job,
+                "name": "Benchy",
+                "printer_id": p.id,
+                "printer": "X1",
+                "items": [job_of(engine).check["items"][0]],
+            }
+        ]
+        text = notify.alerts(s)[f"short:{job}"]
+    assert "Benchy" in text and "X1" in text and f"S-{red:04}" in text
+    assert "85" in text and "132" in text
+    reports.apply_report(db, p, report("FINISH"))
+    with Session(engine) as s:
+        assert overview.summarize(s)["short"] == []
+        assert f"short:{job}" not in notify.alerts(s)
+
+
+def test_backup_and_unknown_raise_no_alert(env):
+    from app import notify
+
+    engine, _, _, (red, _) = env
+    add_spare(env)
+    set_remaining(engine, red, 50)
+    consumption.check(start(env), sliced(("PLA", "#FF0000", 100)))
+    with Session(engine) as s:
+        assert not [k for k in notify.alerts(s) if k.startswith("short:")]
+
+
+def test_a_finished_check_wakes_the_notifications(env, monkeypatch):
+    from app import notify
+
+    woken = []
+    monkeypatch.setattr(notify, "wake", lambda: woken.append(1))
+    consumption.check(start(env), sliced(("PLA", "#FF0000", 10)))
+    assert woken == [1]
+
+
+def test_jobs_list_the_check(env):
+    engine, *_ = env
+    consumption.check(start(env), sliced(("PLA", "#FF0000", 10)))
+    with Session(engine) as s:
+        job = s.scalars(select(m.Job)).one()
+        assert consumption.present(job)["check"]["status"] == "ok"
+
+
+def test_a_spare_used_by_the_same_print_is_no_backup(env):
+    engine, _, _, (red, _) = env
+    spare = add_spare(env)
+    set_remaining(engine, red, 50)
+    two = sliced(("PLA", "#FF0000", 100), ("PLA", "#FF0000", 100))
+    consumption.check(start(env), two)
+    check = job_of(engine).check
+    assert [(i["spool_id"], i["state"]) for i in check["items"]] == [
+        (red, "short"),
+        (spare, "ok"),
+    ]
+    assert check["status"] == "short"
+
+
+def test_the_retry_reads_the_file_name_reported_meanwhile(env):
+    engine, db, p, _ = env
+    reports.apply_report(
+        db, p, {"print": {"gcode_state": "PREPARE", "ams": {"tray_now": "0"}}}
+    )
+    job = job_of(engine).id
+    seen = []
+
+    def fetch(target, paths):
+        seen.append(paths)
+        if len(seen) == 1:
+            raise FileNotFoundError
+        return threemf((2, [("PLA", "#FF0000", 10)]))
+
+    def pause(seconds):
+        reports.apply_report(db, p, report("RUNNING"))
+
+    consumption.check(job, fetch, pause=pause)
+    assert "/cache/Benchy.gcode.3mf" in seen[1]
+    assert job_of(engine).check["status"] == "ok"
+
+
+def test_check_pending_waits_for_a_file_name(env, monkeypatch):
+    _, db, p, _ = env
+    reports.apply_report(db, p, {"print": {"gcode_state": "PREPARE"}})
+    monkeypatch.setattr(consumption, "check", lambda job_id: None)
+    assert consumption.check_pending(p.id) == []
+    reports.apply_report(db, p, report("RUNNING"))
+    assert len(consumption.check_pending(p.id)) == 1
+
+
+def test_check_pending_skips_a_check_in_progress(env, monkeypatch):
+    _, _, p, _ = env
+    job = start(env)
+    monkeypatch.setattr(consumption, "check", lambda job_id: None)
+    consumption.checking.add(job)
+    try:
+        assert consumption.check_pending(p.id) == []
+    finally:
+        consumption.checking.discard(job)
+
+
+def test_a_deleted_spool_does_not_block_other_alerts(env):
+    from app import notify
+
+    engine, _, _, (red, blue) = env
+    set_remaining(engine, red, 5)
+    job = start(env)
+    consumption.check(job, sliced(("PLA", "#FF0000", 100)))
+    set_remaining(engine, blue, 20)  # low: another alert must still come
+    with Session(engine) as s:
+        s.execute(m.Event.__table__.delete())
+        spool = s.get(m.Spool, red)
+        spool.slot_id = None
+        s.flush()
+        s.delete(spool)
+        s.commit()
+        current = notify.alerts(s)
+    assert f"low:{blue}" in current
+    assert f"#{red}" in current[f"short:{job}"]
+
+
+def test_the_active_slot_wins_among_identical_filaments(env):
+    engine, db, p, _ = env
+    spare = add_spare(env)
+    reports.apply_report(db, p, report("RUNNING", now="2"))
+    job = job_of(engine)
+    assert {"slot_id": 3, "spool_id": spare} in job.seen
+    consumption.check(job.id, sliced(("PLA", "#FF0000", 100)))
+    assert job_of(engine).check["items"][0]["spool_id"] == spare
