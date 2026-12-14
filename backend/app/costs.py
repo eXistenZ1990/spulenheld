@@ -71,6 +71,10 @@ class Use:
     grams: float
     price: float | None
     job_id: int | None
+    # Printer of external bookings, which have no job; the name stays once
+    # the printer is deleted.
+    printer_id: int | None = None
+    printer_name: str | None = None
 
     @property
     def cost(self) -> float:
@@ -121,6 +125,7 @@ def ledger(db, tz: ZoneInfo, spools: dict, products: dict) -> Ledger:
             changed.add(e.spool_id)
         if moved and previous is not None and not calibration:
             job = data.get("job_id")
+            printer, name = data.get("printer"), data.get("printer_name")
             # The filament that left was bought at the price before this event;
             # a save that changes weight and price at once must not reprice it.
             before = states[e.spool_id][-1].price
@@ -131,6 +136,8 @@ def ledger(db, tz: ZoneInfo, spools: dict, products: dict) -> Ledger:
                     round(previous - remaining, 2),
                     before if before is not None else price,
                     job if isinstance(job, int) else None,
+                    printer if isinstance(printer, int) else None,
+                    name if isinstance(name, str) else None,
                 )
             )
         last[e.spool_id] = remaining
@@ -157,7 +164,12 @@ def cached_ledger(db, tz: ZoneInfo, spools: dict, products: dict) -> Ledger:
         newest,
         count,
         tuple(
-            sorted((s.id, s.price, s.initial, s.product_id) for s in spools.values())
+            # remaining: external bookings extend an event in place, which
+            # changes neither the newest id nor the count.
+            sorted(
+                (s.id, s.price, s.initial, s.product_id, s.remaining)
+                for s in spools.values()
+            )
         ),
         tuple(sorted((p.id, p.price) for p in products.values())),
     )
@@ -277,7 +289,11 @@ def ranked(groups: dict) -> list[dict]:
 
 
 def breakdown(uses: list[Use], spools, products, jobs, printers) -> dict:
-    """Consumption grouped by material, filament and printer (None = manual)."""
+    """Consumption grouped by material, filament and printer (None = manual).
+
+    Prints have a job; external printers book without one and name the printer
+    in the event.
+    """
     groups: dict[str, dict] = {
         name: defaultdict(lambda: [0.0, 0.0])
         for name in ("material", "product", "printer")
@@ -286,12 +302,14 @@ def breakdown(uses: list[Use], spools, products, jobs, printers) -> dict:
         spool = spools.get(use.spool_id)
         product = products.get(spool.product_id) if spool else None
         job = jobs.get(use.job_id) if use.job_id else None
-        printer = printers.get(job.printer_id) if job else None
+        pid = job.printer_id if job else use.printer_id
+        printer = printers.get(pid) if pid else None
+        name = printer.name if printer else use.printer_name
         color = product.colors[0] if product and product.colors else ""
         keys = {
             "material": (("key", product.material if product else None),),
             "product": (("key", label(product) or None), ("color", color)),
-            "printer": (("key", printer.name if printer else None),),
+            "printer": (("key", name),),
         }
         for name, key in keys.items():
             groups[name][key][0] += use.grams

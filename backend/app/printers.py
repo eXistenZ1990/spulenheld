@@ -11,6 +11,7 @@ from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import external
 from . import models as m
 from . import printersync as ps
 from . import reports as r
@@ -22,6 +23,8 @@ from .transport import discover
 router = APIRouter(tags=["Printers"])
 # Serial placeholder of printers without a connection; never shown.
 UNCONNECTED = "none-"
+# Connections without a device link from Spulenheld: no serial, host or AMS.
+UNLINKED = ("none", "external")
 REVISION_SPAN = 2_000_000_000
 
 
@@ -37,7 +40,7 @@ def fresh_revision() -> int:
 class Settings(s.Input):
     name: s.Name
     model: s.Name
-    connection: Literal["local", "cloud", "none"] = "local"
+    connection: Literal["local", "cloud", "none", "external"] = "local"
     catalog_ref: str | None = Field(default=None, max_length=400)
     account_id: int | None = None
     host: str = Field(default="", pattern=r"^[a-zA-Z0-9._-]{0,253}$")
@@ -81,7 +84,7 @@ def catalog_model(db, p):
     }
 
 
-def snapshot(db):
+def snapshot(db, admin=False):
     printers = []
     for p in db.scalars(select(m.Printer).order_by(m.Printer.id)):
         units = []
@@ -117,7 +120,9 @@ def snapshot(db):
                 "id": p.id,
                 "name": p.name,
                 "host": p.host,
-                "serial": "" if p.connection == "none" else p.serial,
+                "serial": "" if p.connection in UNLINKED else p.serial,
+                # The address is not a secret, but only admins hand it out.
+                "external_code": p.external_code if admin else None,
                 "model": p.model,
                 "catalog_ref": p.catalog_ref,
                 **catalog_model(db, p),
@@ -145,7 +150,7 @@ def snapshot(db):
 
 @router.get("/printers")
 def listing(db: DB, user: Viewer):
-    return snapshot(db)
+    return snapshot(db, user.role == "admin")
 
 
 @router.get("/discovery")
@@ -175,8 +180,8 @@ def configure(body, db, user, pid):
             if pid
             else m.Printer(revision=fresh_revision(), firmware="")
         )
-        unconnected = bool(pid) and p.connection == "none"
-        if body.connection == "none":
+        unconnected = bool(pid) and p.connection in UNLINKED
+        if body.connection in UNLINKED:
             unconnected_settings(body, p, pid)
         elif pid and not unconnected and p.serial != body.serial:
             raise HTTPException(409)
@@ -196,6 +201,10 @@ def configure(body, db, user, pid):
                 p.set_code(body.code if body.connection == "local" else "")
         except ValueError:
             raise HTTPException(503, "SECRET_KEY")
+        if body.connection != "external":
+            p.external_code = None
+        elif not p.external_code:
+            p.external_code = external.new_code()
         p.revision += 1
         p.status = "offline"
         db.add(p)
@@ -205,12 +214,13 @@ def configure(body, db, user, pid):
 
 
 def unconnected_settings(body, p, pid):
-    """Without a connection only name and model count; status stays offline.
+    """Without a device link only name and model count; status stays offline.
 
-    Connected printers cannot drop their connection: their AMS units and
-    loaded spools would be left without a source.
+    External printers book usage through their own address (external.py) and
+    have no device link either. Connected printers cannot drop their
+    connection: their AMS units and loaded spools would be left without a source.
     """
-    if pid and p.connection != "none":
+    if pid and p.connection not in UNLINKED:
         raise HTTPException(409)
     body.serial = p.serial if pid else UNCONNECTED + uuid.uuid4().hex[:16]
     body.account_id = None
@@ -219,8 +229,8 @@ def unconnected_settings(body, p, pid):
 
 
 def connectable(db, body):
-    """Models from vendors without a protocol here can only be added unconnected."""
-    if body.connection == "none" or not body.catalog_ref:
+    """Vendors without a protocol here can only be unconnected or external."""
+    if body.connection in UNLINKED or not body.catalog_ref:
         return
     entry = db.scalar(select(m.PrinterModel).filter_by(ref=body.catalog_ref))
     if entry is not None and not entry.connectable:
@@ -256,6 +266,20 @@ def cloud_settings(body, db):
     )
 
 
+@router.post("/printers/{pid}/address")
+def new_address(pid: int, db: DB, user: Viewer):
+    """Replace the address of an external printer; the old one stops working."""
+    admin(user)
+    with r.lock:
+        p = get(db, m.Printer, pid)
+        if p.connection != "external":
+            raise HTTPException(409)
+        p.external_code = external.new_code()
+        db.commit()
+        r.changed()
+        return {"external_code": p.external_code}
+
+
 @router.delete("/printers/{pid}", status_code=204)
 def delete(pid: int, db: DB, user: Viewer):
     admin(user)
@@ -271,6 +295,7 @@ def delete(pid: int, db: DB, user: Viewer):
                 db.delete(slot)
             db.flush()
             db.delete(u)
+        external.forget_printer(db, p)
         db.flush()
         db.delete(p)
         db.commit()
@@ -394,11 +419,13 @@ async def live(ws: WebSocket):
     try:
         while True:
             with Session(engine) as db:
-                if not credential(ws, db):
+                found = credential(ws, db)
+                user = db.get(m.User, found.user_id) if found else None
+                if not user:
                     await ws.close(code=1008)
                     return
                 current = r.version
-                state = snapshot(db) if current != last else None
+                state = snapshot(db, user.role == "admin") if current != last else None
             if state is not None:
                 await ws.send_json(state)
                 last = current

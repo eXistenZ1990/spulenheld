@@ -20,11 +20,11 @@ export const printerCatalogLabels = {
   printerCatalogCount: "Druckermodelle|printer models",
   printerCatalogSource: "Daten und Bilder|Data and pictures",
   printerCatalogUnconnectable:
-    "Für diesen Hersteller gibt es noch keine Live-Verbindung. Der Drucker wird ohne Verbindung angelegt; Status, AMS und Verbrauch folgen, sobald die Anbindung verfügbar ist.|There is no live connection for this manufacturer yet. The printer is added without a connection; status, AMS and usage follow once support is available.",
+    "Für diesen Hersteller gibt es noch keine Live-Verbindung. Läuft der Drucker mit Klipper oder OctoPrint, bucht er den Verbrauch über „Klipper / OctoPrint“. Sonst wird er ohne Verbindung angelegt.|There is no live connection for this manufacturer yet. If the printer runs Klipper or OctoPrint, it books usage through “Klipper / OctoPrint”. Otherwise it is added without a connection.",
   catalog_printers_disabled:
     "Der Drucker-Katalog ist abgeschaltet.|The printer catalog is turned off.",
   catalog_not_connectable:
-    "Dieses Modell lässt sich noch nicht verbinden. Wähle „Ohne Verbindung“.|This model cannot be connected yet. Choose “No connection”.",
+    "Dieses Modell lässt sich noch nicht direkt verbinden. Wähle „Klipper / OctoPrint“ oder „Ohne Verbindung“.|This model cannot be connected directly yet. Choose “Klipper / OctoPrint” or “No connection”.",
   modeNone: "Ohne Verbindung|No connection",
   nonePros:
     "Drucker sofort erfassen, ohne Netzwerk, Zugangscode oder Konto.|Add the printer right away, without network, access code or account.",

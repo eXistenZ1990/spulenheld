@@ -160,7 +160,15 @@ it("adds a printer of another vendor without a connection", async () => {
   fireEvent.click(await screen.findByRole("button", { name: /Prusa/ }));
   fireEvent.click(screen.getByRole("button", { name: /Prusa MK4S/ }));
   expect(screen.getByText(/noch keine Live-Verbindung/)).toBeTruthy();
-  expect(screen.queryByRole("radio")).toBeNull();
+  const radios = screen.getAllByRole("radio") as HTMLInputElement[];
+  expect(radios.map((r) => r.labels?.[0]?.textContent)).toEqual([
+    expect.stringMatching(/^Klipper \/ OctoPrint/),
+    expect.stringMatching(/^Ohne Verbindung/),
+  ]);
+  expect(screen.getByRole("radio", { name: /Ohne Verbindung/ })).toHaveProperty(
+    "checked",
+    true,
+  );
   fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
   await vi.waitFor(() =>
     expect(calls.some((c) => c.init?.method === "POST")).toBe(true),
@@ -180,7 +188,7 @@ it("keeps the connection choice for Bambu models", async () => {
   fireEvent.click(await screen.findByRole("button", { name: /Bambu Lab/ }));
   fireEvent.click(screen.getByRole("button", { name: /Serie A/ }));
   fireEvent.click(screen.getByRole("button", { name: /Bambu Lab A1/ }));
-  expect(screen.getAllByRole("radio")).toHaveLength(3);
+  expect(screen.getAllByRole("radio")).toHaveLength(4);
   const local = screen.getByRole("radio", { name: /Lokal/ });
   expect((local as HTMLInputElement).checked).toBe(true);
   expect(screen.getByText("Bambu Lab A1", { selector: "strong" })).toBeTruthy();
@@ -361,4 +369,66 @@ it("offers manual entry while the catalog is switched off", async () => {
   );
   expect(screen.getByLabelText("Modell")).toBeTruthy();
   expect(screen.queryByText("Bambu Lab P1S")).toBeNull();
+});
+
+it("adds a printer of another vendor as Klipper / OctoPrint printer", async () => {
+  const calls = stub((url, init) =>
+    url.endsWith("printer-catalog")
+      ? catalog
+      : init?.method === "POST"
+        ? { id: 1 }
+        : empty,
+  );
+  await startWizard();
+  fireEvent.click(await screen.findByRole("button", { name: /Prusa/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Prusa MK4S/ }));
+  fireEvent.click(screen.getByRole("radio", { name: /Klipper/ }));
+  expect(screen.getByText(/Druckerkarte eine Adresse/)).toBeTruthy();
+  expect(screen.queryByLabelText("Seriennummer")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
+  await vi.waitFor(() =>
+    expect(calls.some((c) => c.init?.method === "POST")).toBe(true),
+  );
+  const post = calls.find((c) => c.init?.method === "POST");
+  expect(JSON.parse(String(post?.init?.body))).toMatchObject({
+    catalog_ref: "Prusa/MK4S",
+    connection: "external",
+  });
+});
+
+it("shows the address of an external printer instead of AMS and jobs", async () => {
+  const voron = {
+    id: 8,
+    name: "Voron",
+    model: "Voron 2.4",
+    catalog_ref: null,
+    catalog_id: null,
+    catalog_model: null,
+    serial: "",
+    host: "",
+    extruders: 1,
+    watts: null,
+    verify: false,
+    use_remain: false,
+    files: false,
+    status: "offline",
+    connection: "external",
+    account_id: null,
+    cloud: null,
+    fingerprint: null,
+    external_code: "abc234defg",
+    units: [],
+  };
+  const calls = stub((url) =>
+    url.endsWith("printer-catalog")
+      ? catalog
+      : { printers: [voron], removed: [], discovery: false },
+  );
+  show(<Printers data={inventory} role="admin" />);
+  const address = await screen.findByText(/\/d\/abc234defg$/);
+  expect(address.tagName).toBe("CODE");
+  expect(screen.getByText(/server: http.*\/d\/abc234defg/)).toBeTruthy();
+  expect(screen.getByText(/über Klipper \/ OctoPrint/)).toBeTruthy();
+  expect(screen.queryByText("Noch keine AMS-Daten")).toBeNull();
+  expect(calls.some((c) => c.url.includes("jobs"))).toBe(false);
 });

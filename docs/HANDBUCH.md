@@ -52,7 +52,7 @@ Ein Mindestbestand größer null setzt das Filament auf die Einkaufsliste, sobal
 
 Zuerst fragt der Assistent **Welchen Drucker hast du?**. Wähle den Hersteller, dann die Serie und dann dein Modell anhand der Bilder. Alternativ tippst du den Namen ins Suchfeld, zum Beispiel „P1S“ oder „Ender-3“. Ist dein Drucker nicht dabei, gibst du ihn über **Drucker manuell eingeben** von Hand ein. **Anderes Modell wählen** im nächsten Schritt führt zurück zur Auswahl.
 
-Drucker anderer Hersteller als Bambu Lab lassen sich noch nicht verbinden. Spulenheld legt sie **ohne Verbindung** an: Die Karte zeigt Bild und Modell, aber keinen Status, kein AMS und keinen Verbrauch. Für Bambu-Drucker gibt es diese Verbindungsart ebenfalls, wenn du den Drucker erst später einrichten willst.
+Drucker anderer Hersteller als Bambu Lab verbindet Spulenheld nicht direkt. Läuft der Drucker mit Klipper oder OctoPrint, wähle **Klipper / OctoPrint** (siehe [Klipper und OctoPrint](#klipper-und-octoprint)). Sonst legt Spulenheld ihn **ohne Verbindung** an: Die Karte zeigt Bild und Modell, aber keinen Status, kein AMS und keinen Verbrauch. Für Bambu-Drucker gibt es diese Verbindungsart ebenfalls, wenn du den Drucker erst später einrichten willst.
 
 Der Assistent fragt zuerst nach der **Verbindungsart** und nennt jeweils Vor- und Nachteile:
 
@@ -84,6 +84,26 @@ Sobald ein Druck startet, liest Spulenheld die Druckdatei und vergleicht die gep
 - **Nicht prüfbar:** Die Druckdatei war nicht lesbar oder ein Filament passte zu keiner bekannten Spule.
 
 Die Reserve stellen Admins in der Übersicht unter **Warnschwellen** ein: **Reserve beim Druckstart (%)** und **Mindestreserve beim Druckstart (g)**. Der größere Wert gilt, Standard sind 10 % und 10 g. Geprüft werden nur lokal verbundene Drucker mit eingeschaltetem „Verbrauch aus Druckdateien lesen“.
+
+### Klipper und OctoPrint
+
+Drucker mit Klipper (Moonraker mit Fluidd oder Mainsail) oder OctoPrint melden ihren Verbrauch selbst an Spulenheld. Lege den Drucker mit der Verbindungsart **Klipper / OctoPrint** an. Die Druckerkarte zeigt danach eine eigene Adresse wie `http://spulenheld:8080/d/k7m2x9p4qa`.
+
+**Klipper:** Den Block von der Karte in `moonraker.conf` eintragen und Moonraker neu starten:
+
+```ini
+[spoolman]
+server: http://spulenheld:8080/d/k7m2x9p4qa
+sync_rate: 5
+```
+
+In Fluidd oder Mainsail erscheint dann die Spulenauswahl mit deinen Spulen. Die Nummern sind dieselben wie auf den Etiketten (S-0001 ist Spule 1). Wähle vor dem Druck in der Spulenauswahl die eingelegte Spule.
+
+**OctoPrint:** Das Plugin „Spoolman“ installieren und die Adresse als Server-URL eintragen.
+
+Während des Drucks sinkt das Restgewicht laufend. Im Verlauf der Spule steht pro Druckphase eine Buchung mit dem Druckernamen. Eine neue Buchung beginnt nach zwei Minuten ohne Verbrauch und zu jeder vollen Stunde. Bei Mehrfarbdrucken bekommt jede Spule ihre eigene Buchung. Unter **Kosten** erscheint der Verbrauch beim Drucker. Energiekosten werden für diese Drucker nicht berechnet, weil Spulenheld die Druckdauer nicht kennt. Status, AMS und Druckaufträge gibt es für diese Verbindungsart nicht.
+
+Die Adresse braucht keine Anmeldung, denn Moonraker kann sich nicht anmelden. Wer sie kennt, kann Spulen lesen und Verbrauch buchen (höchstens 5 kg pro Stunde), aber nichts anlegen, ändern oder löschen. Sie geht ohne HTTPS unverschlüsselt durchs Netz. Verwende sie nur im vertrauenswürdigen LAN. Nur Admins sehen die Adresse. **Adresse neu erzeugen** macht die alte sofort ungültig. Ein Reverse-Proxy muss WebSockets unter `/d/` durchreichen.
 
 Auf dem Smartphone bleibt die AMS-Ansicht vollständig bedienbar:
 

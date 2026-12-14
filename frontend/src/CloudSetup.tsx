@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Cloud, Network, Unplug } from "lucide-react";
+import { Cloud, Network, Unplug, Waypoints } from "lucide-react";
 import { t, api } from "./data";
 import { Button } from "./ui/button";
 
-export type Connection = "local" | "cloud" | "none";
+export type Connection = "local" | "cloud" | "none" | "external";
+/** Connections without a device link here: no serial, host or AMS. */
+export const unlinked = (c: Connection) => c === "none" || c === "external";
 export type CloudState = {
   status: string;
   message: string;
@@ -42,25 +44,37 @@ export function cloudProblem(state: CloudState | null | undefined) {
   return `${text} ${t("cloudRetry")}: ${at}`;
 }
 
+/**
+ * Connection modes with pros and cons. `allowNone` offers the unlinked modes
+ * (none, external); `allowLinked` the Bambu modes (local, cloud).
+ */
 export function ModeChoice({
   value,
   onChange,
   allowNone = false,
+  allowLinked = true,
 }: {
   value: Connection;
   onChange: (mode: Connection) => void;
   allowNone?: boolean;
+  allowLinked?: boolean;
 }) {
   const modes = [
     { mode: "local", Icon: Network, title: "modeLocal", prefix: "local" },
     { mode: "cloud", Icon: Cloud, title: "modeCloud", prefix: "cloud" },
+    {
+      mode: "external",
+      Icon: Waypoints,
+      title: "modeExternal",
+      prefix: "external",
+    },
     { mode: "none", Icon: Unplug, title: "modeNone", prefix: "none" },
   ] as const;
   return (
     <fieldset className="modes">
       <legend>{t("connection")}</legend>
       {modes
-        .filter(({ mode }) => allowNone || mode !== "none")
+        .filter(({ mode }) => (unlinked(mode) ? allowNone : allowLinked))
         .map(({ mode, Icon, title, prefix }) => (
           <label
             key={mode}

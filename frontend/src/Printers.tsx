@@ -23,9 +23,11 @@ import {
   CloudAccount,
   ModeChoice,
   cloudProblem,
+  unlinked,
   type CloudState,
   type Connection,
 } from "./CloudSetup";
+import { ExternalAddress } from "./ExternalAddress";
 
 type Slot = {
   id: number;
@@ -67,6 +69,7 @@ type Device = {
   account_id: number | null;
   cloud: CloudState | null;
   fingerprint: string | null;
+  external_code: string | null;
   units: Unit[];
 };
 type State = { printers: Device[]; removed: number[]; discovery: boolean };
@@ -159,6 +162,7 @@ function Wizard({
     code: "",
     reset: false,
   });
+  const wasUnlinked = !printer || unlinked(printer.connection);
   const [step, setStep] = useState<"catalog" | "form">(
     printer ? "form" : "catalog",
   );
@@ -187,9 +191,10 @@ function Wizard({
   // Other vendors have no protocol here yet: they are added unconnected.
   const fixed = !!chosen && !chosen.connectable;
   const cloud = form.connection === "cloud";
-  const none = form.connection === "none";
+  const external = form.connection === "external";
+  const none = unlinked(form.connection);
   // The serial of a connected printer is fixed; unconnected ones get a real one.
-  const serialFixed = !!printer && printer.connection !== "none";
+  const serialFixed = !wasUnlinked;
   const choose = (m: PrinterModel) => {
     setManual(false);
     setExplicit(true);
@@ -198,8 +203,11 @@ function Wizard({
       model: m.full_name,
       catalog_ref: m.ref,
       name: named ? f.name : m.full_name,
+      // Other vendors can only be external or unconnected.
       connection: !m.connectable
-        ? "none"
+        ? f.connection === "external"
+          ? "external"
+          : "none"
         : f.connection === "none" && !printer
           ? "local"
           : f.connection,
@@ -344,22 +352,21 @@ function Wizard({
           {t("printerCatalogTitle")}
         </Button>
       )}
-      {fixed ? (
-        <p>{t("printerCatalogUnconnectable")}</p>
-      ) : (
-        <ModeChoice
-          value={form.connection}
-          allowNone={!printer || printer.connection === "none"}
-          onChange={(connection) =>
-            // Cloud printers store verify/files off; restore safe local defaults.
-            set({
-              ...form,
-              connection,
-              ...(connection === "local" ? { verify: true, files: true } : {}),
-            })
-          }
-        />
-      )}
+      {fixed && <p>{t("printerCatalogUnconnectable")}</p>}
+      <ModeChoice
+        value={form.connection}
+        allowNone={wasUnlinked}
+        allowLinked={!fixed}
+        onChange={(connection) =>
+          // Cloud printers store verify/files off; restore safe local defaults.
+          set({
+            ...form,
+            connection,
+            ...(connection === "local" ? { verify: true, files: true } : {}),
+          })
+        }
+      />
+      {external && <p>{t("externalGuide")}</p>}
       {none ? null : cloud ? (
         <CloudAccount
           accountId={form.account_id}
@@ -715,12 +722,14 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
                 {p.model} ·{" "}
                 {p.connection === "none"
                   ? t("unconnected")
-                  : p.connection === "cloud"
-                    ? t("cloudVia")
-                    : p.host}
+                  : p.connection === "external"
+                    ? t("externalVia")
+                    : p.connection === "cloud"
+                      ? t("cloudVia")
+                      : p.host}
               </p>
             </div>
-            {p.connection !== "none" && (
+            {!unlinked(p.connection) && (
               <b className="flex items-center gap-2">
                 <Radio
                   size={18}
@@ -749,7 +758,13 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
             )}
           </div>
           {cloudProblem(p.cloud) && <p role="alert">{cloudProblem(p.cloud)}</p>}
-          {p.connection === "none" ? (
+          {p.connection === "external" ? (
+            <ExternalAddress
+              printerId={p.id}
+              code={p.external_code}
+              isAdmin={admin}
+            />
+          ) : p.connection === "none" ? (
             <p>{t("unconnectedNote")}</p>
           ) : (
             !p.units.length && <p>{t("noUnit")}</p>
@@ -863,7 +878,7 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
               </section>
             );
           })}
-          {p.connection !== "none" && (
+          {!unlinked(p.connection) && (
             <Jobs printer={p.id} data={data} write={write} />
           )}
         </article>

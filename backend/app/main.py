@@ -21,6 +21,7 @@ from . import (
     cloudaccounts,
     consumption,
     costs,
+    external,
     homeassistant,
     notify,
     overview,
@@ -148,13 +149,16 @@ def register(model, schema, output):
                     raise HTTPException(409)
                 seen.add(parent)
                 parent = find(db, parent).parent_id
-        values = body.model_dump()
+        values = body.model_dump(exclude={"loaded_remaining"})
         if isinstance(row, m.Product):
             if not new and "barcodes" not in body.model_fields_set:
                 # Codes learned by the app meanwhile survive edits that leave them out.
                 values = {k: v for k, v in values.items() if k != "barcodes"}
             barcodes.ensure_unique(db, row.id, values.get("barcodes", []))
         changes = []
+        loaded = getattr(body, "loaded_remaining", None)
+        if isinstance(row, m.Spool) and not new and loaded == body.remaining:
+            values["remaining"] = body.remaining = row.remaining
         if isinstance(row, m.Spool) and not new:
             if row.slot_id and (
                 body.location_id
@@ -237,7 +241,7 @@ def register(model, schema, output):
 register(m.Brand, s.Brand, s.BrandOut)
 register(m.Location, s.Location, s.LocationOut)
 register(m.Product, s.Product, s.ProductOut)
-register(m.Spool, s.Spool, s.SpoolOut)
+register(m.Spool, s.SpoolEdit, s.SpoolOut)
 
 
 @router.get("/spools/{item_id}/events")
@@ -260,6 +264,8 @@ app.include_router(catalog.router, prefix="/api/v1")
 app.include_router(barcodes.router, prefix="/api/v1")
 app.include_router(printercatalog.router, prefix="/api/v1")
 app.include_router(router, prefix="/api/v1")
+# Before the SPA fallback below, which would answer every unknown path.
+external.install(app)
 static = Path("static")
 if static.is_dir():
     app.mount("/assets", StaticFiles(directory=static / "assets"))
@@ -284,6 +290,6 @@ if static.is_dir():
     def index(path: str):
         if path in ("manifest.webmanifest", "icon-192.png", "icon-512.png"):
             return FileResponse(static / path)
-        if path.startswith("api/"):
+        if path.startswith(("api/", "d/")):
             raise HTTPException(404)
         return FileResponse(static / "index.html")

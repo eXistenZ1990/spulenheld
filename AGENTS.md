@@ -8,3 +8,5 @@ Run docker compose up -d --build --wait at the root after each milestone.
 Use isolated Compose projects for browser tests. The inventory test uses a fresh deployment on 18081. Run the printer test on a separate fresh demo as described in simulator/README.md. Never seed the user's installation. Do not log codes or send printer control commands.
 
 For e2e/comfort.spec.ts use a fresh, disposable Compose project on port 18083 with TEST_URL=http://127.0.0.1:18083 and COMFORT_TEST=1. Install pdftoppm (Poppler) on the test host. The test restores its own backup. Never run this test against user data.
+
+For e2e/external.spec.ts use a fresh, disposable Compose project on port 18084 with TEST_URL=http://127.0.0.1:18084 and EXTERNAL_TEST=1. Set DATABASE_URL to SQLite and leave HA_MQTT_HOST and SMTP_HOST empty, so the test never touches user data or services.

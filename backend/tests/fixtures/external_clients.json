@@ -1,0 +1,42 @@
+{
+  "comment": "Calls the clients make to a spool manager, read from their sources. Paths are relative to <server>/api. {spool} is a known spool, 999999 an unknown one. Update deliberately when a client changes.",
+  "sources": {
+    "moonraker": {
+      "repository": "Arksine/moonraker",
+      "commit": "73e8d797660c157ba5740820bef4238c5537e731",
+      "file": "moonraker/components/spoolman.py"
+    },
+    "fluidd": {
+      "repository": "fluidd-core/fluidd",
+      "commit": "424096cef9c72a0a2eb9d8d70271f37caad181a4",
+      "file": "src/api/socketActions.ts, src/store/spoolman/actions.ts, src/typings/moonraker.spoolman.d.ts"
+    },
+    "octoprint": {
+      "repository": "mdziekon/octoprint-spoolman",
+      "commit": "eceb05339883ca45c211da834b64f1f9b7c13895",
+      "file": "octoprint_Spoolman/modules/SpoolmanConnector.py"
+    }
+  },
+  "calls": [
+    {"client": "moonraker", "method": "GET", "path": "/v1/spool/{spool}", "status": 200, "shape": "spool"},
+    {"client": "moonraker", "method": "GET", "path": "/v1/spool/999999", "status": 404},
+    {"client": "moonraker", "method": "PUT", "path": "/v1/spool/{spool}/use", "body": {"use_length": 12.5}, "status": 200, "shape": "spool"},
+    {"client": "moonraker", "method": "PUT", "path": "/v1/spool/999999/use", "body": {"use_length": 12.5}, "status": 404},
+    {"client": "fluidd", "method": "GET", "path": "/v1/info", "status": 200, "shape": "info"},
+    {"client": "fluidd", "method": "GET", "path": "/v1/spool", "status": 200, "shape": "spools"},
+    {"client": "fluidd", "method": "GET", "path": "/v1/setting/currency", "status": 200, "shape": "currency"},
+    {"client": "octoprint", "method": "GET", "path": "/v1/spool", "status": 200, "shape": "spools"},
+    {"client": "octoprint", "method": "PUT", "path": "/v1/spool/{spool}/use", "body": {"use_length": 3000}, "status": 200, "shape": "spool"}
+  ],
+  "websockets": [
+    {"client": "moonraker", "path": "/v1/spool"},
+    {"client": "fluidd", "path": "/v1/"}
+  ],
+  "required": {
+    "spool": ["id", "registered", "filament", "archived"],
+    "filament": ["id", "registered", "density", "diameter"],
+    "vendor": ["id", "registered", "name"],
+    "info": ["version"],
+    "currency": ["value"]
+  }
+}

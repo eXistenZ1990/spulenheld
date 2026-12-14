@@ -219,6 +219,8 @@ class Printer(Entity):
     catalog_ref: M[str | None]
     # Average power draw while printing, for energy costs.
     watts: M[int | None]
+    # Address code of an external printer (Klipper, OctoPrint): /d/<code>.
+    external_code: M[str | None] = col(unique=True, index=True)
 
     def cipher(self) -> Fernet:
         return cipher()

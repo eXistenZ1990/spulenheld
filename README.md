@@ -91,7 +91,7 @@ Unter **Drucker → Drucker hinzufügen** richtet ein Admin die Verbindung ein. 
 
 Die optionale SSDP-Suche auf UDP 2021 ist im Standard-Bridge-Netz deaktiviert. Für unterstützte Linux-Hosts in Compose beim Dienst spulenheld den Abschnitt ports entfernen, network_mode auf host setzen und DISCOVERY=1 in .env setzen. Im Host-Modus lauscht die Anwendung direkt auf 8080, PORT und BIND_ADDRESS gelten dann nicht. Firewall und Portbelegung vorher prüfen. Die manuelle IP-Eingabe benötigt keine Discovery.
 
-Für den Betrieb SECRET_KEY in .env auf einen dauerhaft gespeicherten zufälligen Wert mit mindestens 32 Zeichen setzen. Ohne Vorgabe erzeugt das Image beim Start /data/.secret. Bei einer Sicherung den verwendeten Schlüssel separat und geschützt aufbewahren. Ohne ihn sind gespeicherte Zugangscodes nach der Wiederherstellung unlesbar. Der Reverse-Proxy muss WebSocket-Upgrades für /api/v1/live und den ursprünglichen Host weiterleiten.
+Für den Betrieb SECRET_KEY in .env auf einen dauerhaft gespeicherten zufälligen Wert mit mindestens 32 Zeichen setzen. Ohne Vorgabe erzeugt das Image beim Start /data/.secret. Bei einer Sicherung den verwendeten Schlüssel separat und geschützt aufbewahren. Ohne ihn sind gespeicherte Zugangscodes nach der Wiederherstellung unlesbar. Der Reverse-Proxy muss WebSocket-Upgrades für /api/v1/live und /d/ (Klipper- und OctoPrint-Drucker) sowie den ursprünglichen Host weiterleiten.
 
 ### Demo
 

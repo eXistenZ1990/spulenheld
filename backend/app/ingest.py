@@ -34,8 +34,9 @@ def update(pid: int, revision: int, change: Callable[[Session, Printer], None]) 
     """Apply a change to a printer unless its settings changed meanwhile."""
     with reports.lock, Session(engine) as db:
         p = db.get(Printer, pid)
-        # Unconnected printers have no device: any report is from a stale worker.
-        if not p or p.revision != revision or p.connection == "none":
+        # Unconnected and external printers have no device link here: any
+        # report is from a stale worker.
+        if not p or p.revision != revision or p.connection not in ("local", "cloud"):
             raise Superseded()
         change(db, p)
         if db.dirty or db.new:

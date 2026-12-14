@@ -103,6 +103,9 @@ export function Editor({
                   ? null
                   : value;
       }
+      // An unchanged weight tells the server to keep usage booked meanwhile.
+      if (edit && k === "spools" && body.remaining === Number(row.remaining))
+        body.loaded_remaining = body.remaining;
       return api(edit ? k + "/" + row.id : k, edit ? "PUT" : "POST", body);
     },
     onSuccess: async (result) => {

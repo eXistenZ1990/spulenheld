@@ -19,7 +19,9 @@ type Entry = {
   spool_id: number;
   kind: string;
   created: string;
-  data: { remaining: number };
+  // printer: external printers (Klipper / OctoPrint) that booked the usage.
+  // printer_name: kept once that printer was deleted.
+  data: { remaining: number; printer?: number; printer_name?: string };
 };
 type Limits = {
   grams: number;
@@ -55,6 +57,10 @@ export function History({ id }: { id: number }) {
     queryKey: ["events", id],
     queryFn: () => api("spools/" + id + "/events"),
   });
+  const devices = useQuery(query);
+  const printerName = (e: Entry) =>
+    devices.data?.printers.find((p) => p.id === e.data.printer)?.name ??
+    e.data.printer_name;
   const entries = (events.data || [])
     .filter((e) => Number.isFinite(e.data.remaining))
     .reverse()
@@ -132,6 +138,7 @@ export function History({ id }: { id: number }) {
               <div className="line" key={e.id}>
                 <span>
                   {date(e.created)} · {eventName(e.kind)}
+                  {printerName(e) && " · " + printerName(e)}
                 </span>
                 <b>{e.data.remaining} g</b>
               </div>

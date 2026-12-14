@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Dashboard } from "./Dashboard";
+import { Dashboard, History } from "./Dashboard";
 
 const data = {
   brands: [],
@@ -93,4 +93,44 @@ it("lists prints without enough filament and edits the reserve", async () => {
     "20",
     "500",
   ]);
+});
+
+it("names the external printer that booked usage in the spool history", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      const body = url.includes("events")
+        ? [
+            {
+              id: 2,
+              spool_id: 1,
+              kind: "printed",
+              created: "2026-12-14T10:05:00",
+              data: { remaining: 990, printer: 8 },
+            },
+            {
+              id: 1,
+              spool_id: 1,
+              kind: "created",
+              created: "2026-12-14T10:00:00",
+              data: { remaining: 1000 },
+            },
+          ]
+        : { printers: [{ id: 8, name: "Voron", units: [] }], removed: [] };
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }),
+  );
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <History id={1} />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+  expect(
+    await screen.findByText(/Druckverbrauch gebucht · Voron/),
+  ).toBeTruthy();
 });

@@ -1,6 +1,6 @@
 # External printers (Klipper / OctoPrint)
 
-Status: design approved 2026-12-14, not implemented.
+Status: design approved and implemented 2026-12-14. The OctoPrint plugin only reads `/spool` and books `/use` with `use_length`, so it is supported; it reports larger blocks, so the limit per call is 5 kg instead of 1 kg. The spool history names the printer from the event, using the current printer name.
 
 ## Goal
 
@@ -40,10 +40,10 @@ Every other method or path returns 405 or 404.
 
 ## Booking
 
-1. `PUT /use` takes exactly one of `use_length` (mm) or `use_weight` (g), finite, greater than 0 and at most 1 kg per call. Otherwise it returns 400 or 422.
+1. `PUT /use` takes exactly one of `use_length` (mm) or `use_weight` (g), finite, greater than 0 and at most 5 kg per call. Otherwise it returns 400 or 422.
 2. Length becomes grams: `π · (d/2)² · L / 1000 · ρ` with the product's diameter (mm) and density (g/cm³). A value of 0 falls back to 1.75 mm or 1.24 g/cm³, logged once per product, because a non-404 error would make Moonraker resend forever.
 3. Under the shared inventory lock, `spool.remaining` drops at once, but not below 0. Grams beyond 0 are not counted.
-4. Consumption phase: the first call for a (printer, spool) pair creates an event `printed`, `source: "external"`, `data: {printer, grams, remaining, price}`, with the price per gram locked as the other event writers do. Calls within 120 s update that event. A pause of 120 s, or the same printer booking another spool, starts a new phase. The phase lives in the event row, so a restart loses nothing.
+4. Consumption phase: the first call for a (printer, spool) pair creates an event `printed`, `source: "external"`, `data: {printer, grams, remaining, price}`, with the price per gram locked as the other event writers do. Calls within 120 s update that event. A pause of 120 s starts a new phase. (Implemented differently after review: tool changes keep a phase, it ends with the UTC hour; see docs/DECISIONS.md.) The phase lives in the event row, so a restart loses nothing.
 5. The version counter for web clients is raised at most every 30 s per printer and at the end of a phase.
 
 - Costs: the ledger already reads consumption from `remaining` differences. `costs.breakdown` falls back to `data.printer` when an event has no job, so external printers show up under consumption by printer. Energy costs are not computed because there is no job duration.

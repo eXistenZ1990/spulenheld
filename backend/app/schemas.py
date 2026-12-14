@@ -101,6 +101,13 @@ class Spool(Input):
     notes: str = ""
 
 
+class SpoolEdit(Spool):
+    # The remaining weight the form was loaded with. Saved unchanged, the stored
+    # value is kept, so usage booked meanwhile (external printers, AMS) is not
+    # undone by a form that only changed other fields.
+    loaded_remaining: Weight | None = None
+
+
 class BrandOut(Brand):
     id: int
 
