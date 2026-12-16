@@ -3,7 +3,8 @@ package de.spulenheld
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import android.os.Build
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -25,7 +26,11 @@ import org.junit.runner.RunWith
 class ScanFlowTest {
     @get:Rule val compose = createEmptyComposeRule()
 
-    @get:Rule val notifications: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
+    @get:Rule val permissions: GrantPermissionRule = if (Build.VERSION.SDK_INT >= 37) {
+        GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.ACCESS_LOCAL_NETWORK)
+    } else {
+        GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
+    }
 
     private lateinit var server: FakeServer
     private var scenario: ActivityScenario<MainActivity>? = null

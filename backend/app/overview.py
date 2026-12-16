@@ -10,6 +10,8 @@ from reportlab.graphics import renderPDF
 from reportlab.graphics.barcode.qr import QrCodeWidget
 from reportlab.graphics.shapes import Drawing
 from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 from sqlalchemy import select
 
@@ -20,6 +22,10 @@ from .printers import admin
 from .schemas import Input
 
 router = APIRouter(tags=["Overview"])
+
+# Embed the bold face bundled with ReportLab so label metrics travel with the PDF.
+LABEL_FONT = "VeraBold"
+pdfmetrics.registerFont(TTFont(LABEL_FONT, "VeraBd.ttf"))
 
 
 class Thresholds(Input):
@@ -142,7 +148,7 @@ class Labels(Input):
 
 def fit(canvas, text, width, size):
     text = " ".join(text.split())
-    while text and canvas.stringWidth(text, "Helvetica-Bold", size) > width:
+    while text and canvas.stringWidth(text, LABEL_FONT, size) > width:
         text = text[:-1]
     return text
 
@@ -194,7 +200,7 @@ def labels(body: Labels, user: Viewer, db: DB, request: Request):
         font = min(12, h / 5, (w - size - 3 * mm) / 4.5)
         for i, line in enumerate(lines):
             fs = font if i == 0 else font * 0.73
-            pdf.setFont("Helvetica-Bold", fs)
+            pdf.setFont(LABEL_FONT, fs)
             pdf.drawString(
                 x + size + mm,
                 y + h / 2 + (0.78 - i * 1.13) * font,

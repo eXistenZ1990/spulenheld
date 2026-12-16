@@ -197,7 +197,6 @@ export function CatalogPicker({
     product: number;
   } | null>(null);
   const query = useDebounced(q, DEBOUNCE_MS).trim();
-  const active = query.length >= MIN_QUERY || !!maker;
   const info = useQuery<CatalogInfo>({
     queryKey: ["catalog-info"],
     queryFn: ({ signal }) => api("catalog/info", "GET", undefined, signal),
@@ -210,6 +209,8 @@ export function CatalogPicker({
     queryKey: ["session"],
     queryFn: () => api("session"),
   });
+  const ready = !!info.data?.enabled && info.data.count > 0;
+  const active = ready && (query.length >= MIN_QUERY || !!maker);
   const results = useQuery<CatalogEntry[]>({
     queryKey: ["catalog", query, maker],
     queryFn: ({ signal }) =>
@@ -246,9 +247,9 @@ export function CatalogPicker({
           </Button>
         </p>
       )}
-      {empty ? (
-        <p>{t("catalogEmpty")}</p>
-      ) : (
+      {info.isPending && <p>{t("loading")}</p>}
+      {empty && <p>{t("catalogEmpty")}</p>}
+      {ready && (
         <div className="pair">
           <label>
             {t("catalogMaker")}

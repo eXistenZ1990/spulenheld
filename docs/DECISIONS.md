@@ -20,6 +20,7 @@
 
 ## Milestone 4
 
+- Android 17 local network access is requested at runtime for self-hosted servers. Public servers can still be used if the user declines. Android backups and device transfers exclude app data because the token encryption key stays in the device Keystore.
 - One Gradle module and few files instead of a layered multi-module setup; the app is small and shares one inventory model. Strings use an in-code German/English helper so the language toggle matches the web app without a restart.
 - Offline writes cover spools only. Slot assignment depends on live printer state and stays online-only. Conflicts resolve as last write wins; the server event log keeps every mobile write with its operation ID.
 - Pairing codes live in process memory. A server restart, logout or a newer code invalidates them. Pairing from an API token is refused so a stolen app token cannot mint new ones.
@@ -133,6 +134,11 @@
 - Usage comes from the file metadata PrusaLink already parses. Downloading G-code and decoding `.bgcode` (Heatshrink) are left out; without metadata a job goes to review.
 - The first version covers one tool. MMU3 and XL report no active tool, so all usage of a print is booked on the single loaded spool; multi-tool support comes later.
 - The loaded spool is entered by hand in one virtual slot, so assignment, booking, corrections and the check at print start reuse the AMS paths unchanged.
-- A job whose end was not seen is never booked on a guess: it goes to review, and its job id is not opened again.
+- A job whose end was not seen is never booked on a guess: it goes to review, and its job id stays closed at that address. The same printer record may point to a different device later, so another address can reuse the number. Login changes keep the same history.
 - Digest with a user is the default; an empty user sends an API key for older PrusaLink installations. PrusaLink usually runs over plain HTTP, which the form explains.
 
+
+## First startup and demo readiness
+
+- The catalog picker waits for the initial import so a query against an empty mirror cannot leave a cached empty result after the import.
+- The demo simulator reports readiness through its MQTT connection and first report. The web application's HTTP health check only applies to the web container.

@@ -117,6 +117,7 @@ def open_job(db: Session, p: m.Printer, task: str, job: dict | None) -> m.Job:
         name=name or posixpath.basename(file) or reports.UNNAMED,
         file=file,
         task=task,
+        prusa_host=p.host.lower(),
         state="running",
         booking="open",
         seen=[],
@@ -151,7 +152,11 @@ def track(db: Session, p: m.Printer, status: dict, job: dict | None) -> None:
             running.name = name or posixpath.basename(file)
     if state in ACTIVE and task:
         if running is None:
-            known = db.scalar(select(m.Job.id).filter_by(printer_id=p.id, task=task))
+            known = db.scalar(
+                select(m.Job.id).filter_by(
+                    printer_id=p.id, prusa_host=p.host.lower(), task=task
+                )
+            )
             if known:
                 return  # this print was already closed, for example as lost
             running = open_job(db, p, task, job)

@@ -2,4 +2,4 @@
 ruff
 mypy
 pytest
-httpx
+httpx2

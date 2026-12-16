@@ -2,7 +2,6 @@ package de.spulenheld
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.nfc.NdefMessage
 import android.nfc.NdefRecord
 import android.nfc.NfcAdapter
@@ -32,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
@@ -134,7 +134,7 @@ fun TagScan(activity: MainActivity, vm: StockViewModel) {
                     val tech = Ndef.get(tag)
                     if (write) {
                         require(spool != null && spool.id > 0 && spool.tray_uuid == null)
-                        val message = NdefMessage(arrayOf(NdefRecord.createUri(Uri.parse(url + "/s/" + spool.id))))
+                        val message = NdefMessage(arrayOf(NdefRecord.createUri((url + "/s/" + spool.id).toUri())))
                         if (tech != null) {
                             tech.use {
                                 it.connect()

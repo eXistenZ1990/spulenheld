@@ -215,6 +215,15 @@ def restore_data(db, raw):
             with ZipFile(BytesIO(cipher().decrypt(raw))) as archive:
                 obj = json.loads(archive.read("database.json"))
                 check(obj)
+                # Backups made before job addresses were recorded only have
+                # the printer's address at the time of the backup.
+                hosts = {
+                    p["id"]: p["host"].lower()
+                    for p in obj["tables"].get("printers", [])
+                    if p.get("connection") == "prusalink"
+                }
+                for job in obj["tables"].get("jobs", []):
+                    job.setdefault("prusa_host", hosts.get(job["printer_id"]))
                 for name in archive.namelist():
                     if not name.startswith("uploads/"):
                         continue

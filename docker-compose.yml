@@ -72,6 +72,11 @@ services:
       - certificates:/certs:ro
       - data:/data
     command: python /demo/demo.py
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/mqtt-ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
   prusa:
     # Fake PrusaLink printer at prusa:8080 (user maker, password demo-only).
     profiles: [demo]

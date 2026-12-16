@@ -113,7 +113,9 @@ test("a Prusa printer books a print over PrusaLink", async ({ page }) => {
   await expect
     .poll(async () => (await jobs())[0]?.check?.status, { timeout: 60_000 })
     .toBe("ok");
-  await expect(card.getByText("Druckt", { exact: true })).toBeVisible({
+  // The job history can show the same state as the live status paragraph.
+  const live = card.getByRole("paragraph");
+  await expect(live.getByText("Druckt", { exact: true })).toBeVisible({
     timeout: 30_000,
   });
   prusa("progress", 60);
@@ -129,7 +131,7 @@ test("a Prusa printer books a print over PrusaLink", async ({ page }) => {
     state: "finished",
     booking: "booked",
   });
-  await expect(card.getByText("Fertig", { exact: true })).toBeVisible({
+  await expect(live.getByText("Fertig", { exact: true })).toBeVisible({
     timeout: 30_000,
   });
 });

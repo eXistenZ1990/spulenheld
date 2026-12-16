@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.toColorInt
 import java.time.LocalDate
 import kotlin.math.PI
 import kotlin.math.roundToInt
@@ -50,7 +51,7 @@ fun ReelCard(stock: Stock, s: Spool, click: () -> Unit) {
                 Text(s.label(), fontWeight = FontWeight.Bold)
                 Text(s.remaining.display() + " g · " + (ratio * 100).roundToInt() + " %")
             }
-            LinearProgressIndicator(progress = { ratio.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = product?.colors?.firstOrNull()?.let { Color(android.graphics.Color.parseColor(it)) } ?: MaterialTheme.colorScheme.primary)
+            LinearProgressIndicator(progress = { ratio.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = product?.colors?.firstOrNull()?.let { Color(it.toColorInt()) } ?: MaterialTheme.colorScheme.primary)
             Text(stock.title(s.product_id), fontWeight = FontWeight.Medium)
             Text(stock.position(s) + " · " + stateName(s.status), style = MaterialTheme.typography.bodySmall)
         }

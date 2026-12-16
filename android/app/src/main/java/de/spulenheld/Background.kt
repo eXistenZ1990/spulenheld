@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
+import androidx.core.content.edit
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -66,7 +67,7 @@ fun notifyStock(ctx: Context, p: Profile, stock: Stock) {
     val signature = stock.overview.toString() + count
     if (count == 0) {
         manager.cancel(id)
-        prefs.edit().remove(p.key).apply()
+        prefs.edit { remove(p.key) }
         return
     }
     if (signature == prefs.getString(p.key, null)) return
@@ -74,5 +75,5 @@ fun notifyStock(ctx: Context, p: Profile, stock: Stock) {
     val launch = PendingIntent.getActivity(ctx, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     val notification = NotificationCompat.Builder(ctx, "alerts").setSmallIcon(R.drawable.icon).setContentTitle("Spulenheld · " + p.user).setContentText(tr("Offene Warnungen: ", "Active alerts: ") + count + " · " + p.url).setContentIntent(launch).setAutoCancel(true).build()
     manager.notify(id, notification)
-    prefs.edit().putString(p.key, signature).apply()
+    prefs.edit { putString(p.key, signature) }
 }

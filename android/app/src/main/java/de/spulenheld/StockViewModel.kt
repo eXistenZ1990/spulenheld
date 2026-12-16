@@ -1,6 +1,7 @@
 package de.spulenheld
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
@@ -49,7 +50,8 @@ class StockViewModel @Inject constructor(val repo: Repository) : ViewModel() {
     val profiles = repo.profiles
     var profile by mutableStateOf<Profile?>(null)
     var stock by mutableStateOf(Stock())
-    var pending by mutableStateOf(0)
+    var pending by mutableIntStateOf(0)
+    var networkPermissionRequested = false
     var page by mutableStateOf(Page.Connect)
     var previous = Page.Connect
     var scan by mutableStateOf(ScanState())

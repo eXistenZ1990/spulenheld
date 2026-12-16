@@ -187,12 +187,18 @@ threading.Thread(target=ftp.serve_forever, daemon=True).start()
 
 client.on_connect = connect
 client.on_message = message
+ready = Path("/tmp/mqtt-ready")
+ready.unlink(missing_ok=True)
 client.connect_async("broker", 8883)
 client.loop_start()
 last = ""
 while True:
     state = path.read_text() + (job.read_text() if job.exists() else "")
-    if state != last and client.is_connected():
+    if not client.is_connected():
+        ready.unlink(missing_ok=True)
+        last = ""
+    elif state != last:
         publish()
         last = state
+        ready.touch()
     time.sleep(0.25)

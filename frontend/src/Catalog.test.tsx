@@ -151,8 +151,24 @@ it("waits for the first download and offers a retry on errors", async () => {
       : { user: { role: "admin" } },
   );
   show(<CatalogPicker onPick={() => {}} />);
+  expect(screen.queryByLabelText("Filament suchen")).toBeNull();
   expect(await screen.findByText(/noch nicht geladen/)).toBeTruthy();
+  expect(screen.queryByLabelText("Filament suchen")).toBeNull();
   expect(await screen.findByText("Jetzt aktualisieren")).toBeTruthy();
+});
+
+it("enables the first search only after the catalog has entries", async () => {
+  const calls = stub((url) => {
+    if (url.endsWith("catalog/info")) return { ...info, count: 0 };
+    if (url.endsWith("session")) return { user: { role: "admin" } };
+    if (url.endsWith("catalog/sync")) return info;
+    return respond(url);
+  });
+  show(<CatalogPicker onPick={() => {}} />);
+  expect(screen.queryByLabelText("Filament suchen")).toBeNull();
+  fireEvent.click(await screen.findByText("Jetzt aktualisieren"));
+  expect(await search("charcoal")).toBeTruthy();
+  expect(calls.filter((c) => c.url.includes("q=charcoal"))).toHaveLength(1);
 });
 
 it("disappears when the catalog is turned off", async () => {

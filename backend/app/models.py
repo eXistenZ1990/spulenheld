@@ -294,6 +294,7 @@ class Job(Entity):
     name: M[str]
     file: M[str]
     task: M[str]
+    prusa_host: M[str | None]
     state: M[str]  # running | finished | failed
     booking: M[str]  # open | pending | booked | review
     progress: M[int] = col(default=0)

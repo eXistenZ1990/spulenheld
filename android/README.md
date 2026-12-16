@@ -20,11 +20,13 @@ Slot-Zuordnungen brauchen eine Verbindung zum Server und werden nicht offline vo
 1. Im Web unter **Daten & Sicherung → App verbinden** die Adresse prüfen und **Kopplungscode erstellen** wählen. Der Code gilt 120 Sekunden und nur einmal.
 2. In der App **QR-Code scannen** und **Verbinden** tippen.
 
+Ab Android 17 benötigt die App für Server im Heimnetz die Berechtigung für das lokale Netzwerk. Bei einer Ablehnung lässt sich die Berechtigung später in den App-Einstellungen erteilen.
+
 Die Adresse muss vom Telefon erreichbar sein. `localhost` verweist auf das Telefon selbst. HTTP ist unverschlüsselt und nur im vertrauenswürdigen Netz geeignet. Rollen: `reader` liest nur, `user` und `admin` dürfen ändern.
 
 ## Bauen
 
-JDK 17 oder neuer (z. B. die JBR von Android Studio) und das Android SDK mit Plattform 37 werden benötigt. `ANDROID_HOME` oder `local.properties` mit `sdk.dir` setzen.
+Für den Build empfehlen wir wie in der CI JDK 21. Das Android SDK mit Plattform 37 wird benötigt. `ANDROID_HOME` oder `local.properties` mit `sdk.dir` setzen.
 
 ```sh
 ./gradlew ktlintCheck lintDebug testDebugUnitTest assembleDebug assembleRelease
@@ -50,6 +52,12 @@ Instrumentierte Tests löschen alle Serverprofile der App auf dem Testgerät. Nu
 
 ```sh
 emulator -avd Spulenheld_Test -no-window -no-audio -no-snapshot
+```
+
+Auf einem frischen Android-17-Emulator zuerst den Systemdialog für den lokalen Netzwerkzugriff prüfen. Der Test lehnt die Anfrage ab, wiederholt die Anmeldung und erlaubt den Zugriff. Ein MockWebServer auf dem Gerät beantwortet die Anfragen. Ist die Berechtigung schon erteilt, wird dieser Test übersprungen, da ein Entzug den Testprozess beenden würde.
+
+```sh
+./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=de.spulenheld.NetworkPermissionTest
 ```
 
 Für manuelle Tests gegen einen echten Server eine frische Compose-Instanz mit eigenem Projektnamen starten, etwa `docker compose -p spulenheld-m4-test up -d --build --wait` mit `PORT=18086`. Der Emulator erreicht den Host unter `http://10.0.2.2:18086`.

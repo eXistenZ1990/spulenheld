@@ -328,7 +328,11 @@ def run(job_id, fetch):
                     "color": report.get("color", ""),
                 }
             )
-        read = reader(p, fetch)
+        # A pending job must never read a similarly named file on a new host.
+        moved = job.prusa_host and (
+            p.connection != "prusalink" or p.host.lower() != job.prusa_host
+        )
+        read = None if moved else reader(p, fetch)
         file, name = job.file, job.name
         scale = 1.0 if job.state == "finished" else job.progress / 100
     found = None

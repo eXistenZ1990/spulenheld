@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
@@ -129,8 +130,21 @@ fun Section(content: @Composable () -> Unit) {
 @Composable
 fun AppScreen(activity: MainActivity, vm: StockViewModel) {
     val p = vm.profile
-    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    LaunchedEffect(p?.key) { if (p != null && Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        if (Build.VERSION.SDK_INT >= 37 && grants[Manifest.permission.ACCESS_LOCAL_NETWORK] == true) vm.refresh()
+    }
+    LaunchedEffect(p?.key) {
+        if (p != null && Build.VERSION.SDK_INT >= 33) {
+            val requests = buildList {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+                if (Build.VERSION.SDK_INT >= 37 && !vm.networkPermissionRequested) {
+                    vm.networkPermissionRequested = true
+                    add(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                }
+            }
+            permissions.launch(requests.toTypedArray())
+        }
+    }
     BackHandler(vm.page != Page.Inventory && (p != null || vm.page != Page.Connect)) { vm.back() }
     Scaffold(topBar = {
         Column(Modifier.padding(horizontal = 16.dp)) {
@@ -140,7 +154,7 @@ fun AppScreen(activity: MainActivity, vm: StockViewModel) {
                 Text("  Spulenheld", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 TextButton(onClick = {
                     english = !english
-                    activity.getSharedPreferences("settings", 0).edit().putBoolean("english", english).apply()
+                    activity.getSharedPreferences("settings", 0).edit { putBoolean("english", english) }
                 }) { Text(tr("DE", "EN")) }
             }
             if (p != null && vm.page != Page.Connect) {
@@ -221,7 +235,18 @@ fun Connect(vm: StockViewModel) {
         Secondary(tr("Anderen Code scannen", "Scan another code")) { vm.ticket = null }
     }
     if (url.startsWith("http:", true)) Text(tr("HTTP ist unverschlüsselt. Nur in einem vertrauenswürdigen Testnetz verwenden.", "HTTP is unencrypted. Use only on a trusted test network."), color = MaterialTheme.colorScheme.error)
-    Action(tr("Verbinden", "Connect"), !vm.busy && url.isNotBlank() && (paired || (username.isNotBlank() && password.isNotBlank()))) { vm.connect(url, username, password) }
+    val network = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        // Public servers remain reachable even if local access was declined.
+        vm.connect(url, username, password)
+    }
+    Action(tr("Verbinden", "Connect"), !vm.busy && url.isNotBlank() && (paired || (username.isNotBlank() && password.isNotBlank()))) {
+        if (Build.VERSION.SDK_INT >= 37) {
+            vm.networkPermissionRequested = true
+            network.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        } else {
+            vm.connect(url, username, password)
+        }
+    }
 }
 
 @Composable

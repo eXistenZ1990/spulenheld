@@ -642,6 +642,79 @@ def test_a_new_address_closes_running_prints(env, quiet):
     assert jobs(engine)[0].booking == "review"
 
 
+def test_job_numbers_are_local_to_each_address(env, quiet, monkeypatch):
+    engine, _, (pid, spool, _) = env
+    step(env, "print 5")
+    first = jobs(engine)[0]
+    status = {"printer": {"state": "PRINTING"}, "job": {"id": 1}}
+    detail = {"id": 1, "file": {"name": "NEW.BGC", "path": "/usb"}}
+
+    def report(state):
+        with Session(engine) as db:
+            p = db.get(m.Printer, pid)
+            prusalink.track(db, p, {**status, "printer": {"state": state}}, detail)
+            db.commit()
+
+    configure(engine, pid, host="other.local", code=PASSWORD)
+    report("PRINTING")
+    old, new = jobs(engine)
+    assert old.booking == "review"
+    assert (new.state, new.task, new.prusa_host) == ("running", "1", "other.local")
+    report("FINISHED")
+    monkeypatch.setattr(pc, "usage", lambda *_: pc.filaments({"filament used [g]": 8}))
+    consumption.book(new.id)
+    assert remaining(engine, spool) == 492
+    report("PRINTING")
+    configure(engine, pid, host=first.prusa_host, code=PASSWORD)
+    report("PRINTING")
+    assert len(jobs(engine)) == 2
+
+
+def test_pending_job_does_not_read_metadata_from_another_host(env, quiet, monkeypatch):
+    engine, _, (pid, spool, _) = env
+    step(env, "print 5")
+    step(env, "finish")
+    configure(engine, pid, host="other.local", code=PASSWORD)
+    monkeypatch.setattr(pc, "usage", lambda *_: pytest.fail("wrong printer"))
+    consumption.book(jobs(engine)[0].id)
+    assert jobs(engine)[0].booking == "review"
+    assert remaining(engine, spool) == 500
+
+
+def test_restore_infers_only_missing_job_addresses(client):
+    import json
+    from contextlib import contextmanager
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from app import backups
+    from app.db import database
+    from app.main import app
+
+    pid = client.post("printers", json=prusa("New.local")).json()["id"]
+    raw = client.get("backups/" + client.post("backups").json()["name"]).content
+    with ZipFile(BytesIO(backups.cipher().decrypt(raw))) as archive:
+        obj = json.loads(archive.read("database.json"))
+    job = {
+        "printer_id": pid,
+        "name": "Benchy",
+        "file": "/usb/BENCHY.BGC",
+        "state": "finished",
+        "booking": "booked",
+        "task": "1",
+    }
+    obj["tables"]["jobs"] = [dict(job, id=1), dict(job, id=2, prusa_host="old.local")]
+    buf = BytesIO()
+    with ZipFile(buf, "w") as archive:
+        archive.writestr("database.json", json.dumps(obj))
+    with contextmanager(app.dependency_overrides[database])() as db:
+        backups.restore_data(db, backups.cipher().encrypt(buf.getvalue()))
+        assert list(db.scalars(select(m.Job.prusa_host).order_by(m.Job.id))) == [
+            "new.local",
+            "old.local",
+        ]
+
+
 def test_a_spool_loaded_late_joins_the_running_print(env, quiet):
     from app import printers
 

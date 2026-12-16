@@ -183,6 +183,7 @@ def test_overview(client):
             "labels", json={"kind": kind, "ids": [1], "sheet": kind == "locations"}
         )
         assert response.content.startswith(b"%PDF-")
+        assert b"/FontFile2" in response.content
 
 
 @pytest.mark.parametrize("fmt", ["csv", "json"])

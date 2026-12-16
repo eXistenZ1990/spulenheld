@@ -16,6 +16,8 @@ class FakeServer : AutoCloseable {
 
     @Volatile var failSync = false
 
+    @Volatile var rejectLogin = false
+
     private val createdId = 41
     private val server = MockWebServer()
 
@@ -26,6 +28,7 @@ class FakeServer : AutoCloseable {
                     val path = request.url.encodedPath.removePrefix("/api/v1/")
                     val body = request.body?.utf8().orEmpty()
                     calls.add(Call(path, request.headers["Authorization"], body))
+                    if (path == "mobile/login" && rejectLogin) return MockResponse(code = 401)
                     val json =
                         when (path) {
                             "mobile/exchange", "mobile/login" -> """{"token":"secret-token","username":"tester","role":"user"}"""

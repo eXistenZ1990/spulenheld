@@ -9,10 +9,6 @@ from pathlib import Path
 class Handler(socketserver.StreamRequestHandler):
     server: "Server"
 
-    def setup(self):
-        self.request = self.server.context.wrap_socket(self.request, server_side=True)
-        super().setup()
-
     def reply(self, line):
         self.wfile.write((line + "\r\n").encode())
         self.wfile.flush()
@@ -56,9 +52,9 @@ class Handler(socketserver.StreamRequestHandler):
                     conn, _ = passive.accept()
                     passive.close()
                     passive = None
-                    data = self.server.context.wrap_socket(conn, server_side=True)
-                    data.sendall(path.read_bytes())
-                    data.unwrap().close()
+                    with self.server.context.wrap_socket(conn, server_side=True) as data:
+                        data.sendall(path.read_bytes())
+                        data.unwrap().close()
                     self.reply("226 Transfer complete")
                 else:
                     self.reply("502 Not implemented")
@@ -77,6 +73,11 @@ class Server(socketserver.ThreadingTCPServer):
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.context.load_cert_chain(certfile, keyfile)
         super().__init__(address, Handler)
+
+    def finish_request(self, request, client_address):
+        # socketserver only closes the original socket, detached by wrap_socket.
+        with self.context.wrap_socket(request, server_side=True) as secure:
+            super().finish_request(secure, client_address)
 
     def resolve(self, name):
         path = (self.root / name.lstrip("/")).resolve()
