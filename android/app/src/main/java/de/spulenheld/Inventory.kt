@@ -231,7 +231,8 @@ fun AmsPage(vm: StockViewModel) {
         Text(p.name + " · " + state, fontWeight = FontWeight.Bold)
         for (u in p.units) {
             Section {
-                Text((if (u.kind == "external") tr("Externe Spule", "External spool") else u.kind + " " + (u.index % 128 + 1)) + " · " + (u.temp?.display() ?: "–") + " °C · " + tr("Feuchte ", "Humidity ") + (u.humidity?.display() ?: "–"))
+                // Prusa printers have one slot without climate sensors.
+                Text(if (u.kind == "prusa") unitName(u) else unitName(u) + " · " + (u.temp?.display() ?: "–") + " °C · " + tr("Feuchte ", "Humidity ") + (u.humidity?.display() ?: "–"))
                 for (b in u.slots) {
                     val current = data.spools.find { it.id == b.spool }
                     val slot = (if (b.active) "● " else "") + (b.index + 1).toString() + " · " + listOfNotNull(b.report.material, b.report.color, current?.label()).joinToString(" ")

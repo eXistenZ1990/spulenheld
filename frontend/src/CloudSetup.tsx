@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Cloud, Network, Unplug, Waypoints } from "lucide-react";
+import { Cloud, Network, Unplug, Waypoints, Wifi } from "lucide-react";
 import { t, api } from "./data";
 import { Button } from "./ui/button";
 
-export type Connection = "local" | "cloud" | "none" | "external";
+export type Connection = "local" | "cloud" | "none" | "external" | "prusalink";
+/** Protocol of a catalog model; null for vendors without one here. */
+export type Protocol = "bambu" | "prusalink" | null;
 /** Connections without a device link here: no serial, host or AMS. */
 export const unlinked = (c: Connection) => c === "none" || c === "external";
 export type CloudState = {
@@ -46,22 +48,27 @@ export function cloudProblem(state: CloudState | null | undefined) {
 
 /**
  * Connection modes with pros and cons. `allowNone` offers the unlinked modes
- * (none, external); `allowLinked` the Bambu modes (local, cloud).
+ * (none, external); `allowLinked` the linked modes (Bambu local and cloud,
+ * PrusaLink) that fit the model's protocol.
  */
 export function ModeChoice({
   value,
   onChange,
   allowNone = false,
   allowLinked = true,
+  protocol,
 }: {
   value: Connection;
   onChange: (mode: Connection) => void;
   allowNone?: boolean;
   allowLinked?: boolean;
+  /** The chosen model's protocol; undefined (manual entry) offers both. */
+  protocol?: Protocol;
 }) {
   const modes = [
     { mode: "local", Icon: Network, title: "modeLocal", prefix: "local" },
     { mode: "cloud", Icon: Cloud, title: "modeCloud", prefix: "cloud" },
+    { mode: "prusalink", Icon: Wifi, title: "modePrusa", prefix: "prusalink" },
     {
       mode: "external",
       Icon: Waypoints,
@@ -74,7 +81,9 @@ export function ModeChoice({
     <fieldset className="modes">
       <legend>{t("connection")}</legend>
       {modes
-        .filter(({ mode }) => (unlinked(mode) ? allowNone : allowLinked))
+        .filter(({ mode }) =>
+          unlinked(mode) ? allowNone : allowLinked && speaks(mode, protocol),
+        )
         .map(({ mode, Icon, title, prefix }) => (
           <label
             key={mode}
@@ -100,6 +109,12 @@ export function ModeChoice({
         ))}
     </fieldset>
   );
+}
+
+/** Whether a linked mode fits the model's protocol. */
+export function speaks(mode: Connection, protocol?: Protocol) {
+  if (protocol === undefined) return true;
+  return mode === "prusalink" ? protocol === "prusalink" : protocol === "bambu";
 }
 
 function SignIn({ onDone }: { onDone: (id: number) => void }) {

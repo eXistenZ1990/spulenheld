@@ -23,13 +23,28 @@ function wrap(node: React.ReactNode) {
   );
 }
 
-it("explains both connection modes with pros and cons", () => {
+it("explains the connection modes of a Bambu model with pros and cons", () => {
   const change = vi.fn();
-  render(<ModeChoice value="local" onChange={change} />);
+  render(<ModeChoice value="local" onChange={change} protocol="bambu" />);
   expect(screen.getAllByText(/Vorteile|Pros/)).toHaveLength(2);
   expect(screen.getAllByText(/Nachteile|Cons/)).toHaveLength(2);
   fireEvent.click(screen.getAllByRole("radio")[1]);
   expect(change).toHaveBeenCalledWith("cloud");
+});
+
+it("offers PrusaLink only for Prusa models", () => {
+  const change = vi.fn();
+  const { unmount } = render(
+    <ModeChoice value="prusalink" onChange={change} protocol="prusalink" />,
+  );
+  expect(screen.getAllByRole("radio")).toHaveLength(1);
+  expect(screen.getByText("PrusaLink")).toBeTruthy();
+  unmount();
+  // Manual entry: every linked mode.
+  render(<ModeChoice value="local" onChange={change} />);
+  expect(screen.getAllByRole("radio")).toHaveLength(3);
+  fireEvent.click(screen.getAllByRole("radio")[2]);
+  expect(change).toHaveBeenCalledWith("prusalink");
 });
 
 it("names lockouts and expired tokens clearly", () => {

@@ -13,6 +13,8 @@ export type PrinterModel = {
   full_name: string;
   model_id: string | null;
   connectable: boolean;
+  /** How Spulenheld connects to this model, if it can. */
+  protocol: "bambu" | "prusalink" | null;
   picture: boolean;
 };
 export type PrinterCatalog = {

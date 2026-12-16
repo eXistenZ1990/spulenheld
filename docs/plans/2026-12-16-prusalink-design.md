@@ -1,6 +1,6 @@
 # Prusa printers (PrusaLink)
 
-Status: design approved 2026-12-16, not implemented.
+Status: design approved and implemented 2026-12-16. The PrusaLink user shows as `auth_error` (the existing label) instead of a new `auth_failed`. Spools are taken out with `POST /slots/{id}/unload`. Status and job are polled on the same cadence; a job lost while offline is closed after 30 minutes. After a refused login the worker retries every 5 minutes instead of waiting for new settings, because printers may refuse briefly while restarting. After a Codex review: changing the host or login or leaving PrusaLink closes running jobs for review, and the downgrade refuses while PrusaLink printers exist.
 
 ## Goal
 

@@ -71,6 +71,13 @@ data class Bay(val id: Int, val index: Int, val active: Boolean, val report: Rep
 }
 data class Ams(val id: Int, val kind: String, val index: Int, val humidity: Double?, val temp: Double?, val slots: List<Bay>)
 
+/** Display name of a unit: AMS with its number, the external holder or the single Prusa slot. */
+fun unitName(u: Ams): String = when (u.kind) {
+    "external" -> tr("Externe Spule", "External spool")
+    "prusa" -> tr("Eingelegte Spule", "Loaded spool")
+    else -> u.kind + " " + (u.index % 128 + 1)
+}
+
 // connection is null in snapshots cached by older app versions.
 data class Printer(val id: Int, val name: String, val status: String, val units: List<Ams>, val connection: String? = null)
 data class Devices(val printers: List<Printer> = emptyList(), val removed: List<Int> = emptyList())
@@ -103,7 +110,7 @@ data class Stock(
         return names.reversed().joinToString(" / ").ifEmpty { "–" }
     }
     fun position(s: Spool): String {
-        if (s.slot_id != null) for (p in devices.printers)for (u in p.units)for (b in u.slots)if (b.id == s.slot_id) return p.name + " · " + u.kind + " · " + (b.index + 1)
+        if (s.slot_id != null) for (p in devices.printers)for (u in p.units)for (b in u.slots)if (b.id == s.slot_id) return p.name + " · " + (if (u.kind == "prusa") unitName(u) else u.kind) + " · " + (b.index + 1)
         return place(s.location_id)
     }
     fun replace(spool: Spool, old: Int = spool.id) = copy(spools = listOf(spool) + spools.filter { it.id != old && it.id != spool.id })

@@ -221,6 +221,8 @@ class Printer(Entity):
     watts: M[int | None]
     # Address code of an external printer (Klipper, OctoPrint): /d/<code>.
     external_code: M[str | None] = col(unique=True, index=True)
+    # PrusaLink user for HTTP Digest; empty sends the secret as X-Api-Key.
+    login: M[str | None]
 
     def cipher(self) -> Fernet:
         return cipher()

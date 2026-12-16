@@ -11,7 +11,7 @@ from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import external
+from . import external, prusaclient, prusalink
 from . import models as m
 from . import printersync as ps
 from . import reports as r
@@ -25,6 +25,12 @@ router = APIRouter(tags=["Printers"])
 UNCONNECTED = "none-"
 # Connections without a device link from Spulenheld: no serial, host or AMS.
 UNLINKED = ("none", "external")
+# Connections whose serial is a hidden placeholder.
+PLACEHOLDER = (*UNLINKED, "prusalink")
+PRUSA = "prusa-"
+# Bambu connections; Prusa printers use PrusaLink instead.
+BAMBU = ("local", "cloud")
+HOST = r"^[a-zA-Z0-9._-]{0,253}(:[0-9]{1,5})?$"
 REVISION_SPAN = 2_000_000_000
 
 
@@ -40,10 +46,12 @@ def fresh_revision() -> int:
 class Settings(s.Input):
     name: s.Name
     model: s.Name
-    connection: Literal["local", "cloud", "none", "external"] = "local"
+    connection: Literal["local", "cloud", "none", "external", "prusalink"] = "local"
     catalog_ref: str | None = Field(default=None, max_length=400)
     account_id: int | None = None
-    host: str = Field(default="", pattern=r"^[a-zA-Z0-9._-]{0,253}$")
+    host: str = Field(default="", pattern=HOST)
+    # PrusaLink user for HTTP Digest; empty sends the code as X-Api-Key.
+    login: str = Field(default="", pattern=r"^[^\x00-\x1f:]{0,64}$")
     serial: str = Field(default="", pattern=r"^[a-zA-Z0-9_-]{0,64}$")
     code: str = Field(default="", max_length=128)
     extruders: int = Field(default=1, ge=1, le=8)
@@ -120,7 +128,11 @@ def snapshot(db, admin=False):
                 "id": p.id,
                 "name": p.name,
                 "host": p.host,
-                "serial": "" if p.connection in UNLINKED else p.serial,
+                "serial": "" if p.connection in PLACEHOLDER else p.serial,
+                "login": (p.login or "") if admin else None,
+                "live": prusalink.live.get(p.id)
+                if p.connection == "prusalink"
+                else None,
                 # The address is not a secret, but only admins hand it out.
                 "external_code": p.external_code if admin else None,
                 "model": p.model,
@@ -180,9 +192,21 @@ def configure(body, db, user, pid):
             if pid
             else m.Printer(revision=fresh_revision(), firmware="")
         )
-        unconnected = bool(pid) and p.connection in UNLINKED
+        unconnected = bool(pid) and p.connection in PLACEHOLDER
+        was = p.connection if pid else None
+        if was == "prusalink" and (
+            body.connection != "prusalink"
+            or p.host != body.host
+            or (p.login or "") != body.login
+        ):
+            # Another target cannot report the end of these prints.
+            prusalink.lose_running(db, p.id)
+        if pid and p.connection == "prusalink" and body.connection != "prusalink":
+            leave_prusalink(db, p, body)
         if body.connection in UNLINKED:
             unconnected_settings(body, p, pid)
+        elif body.connection == "prusalink":
+            prusalink_settings(body, p, pid)
         elif pid and not unconnected and p.serial != body.serial:
             raise HTTPException(409)
         elif not body.serial:
@@ -194,11 +218,18 @@ def configure(body, db, user, pid):
             local_settings(body, p, pid and not unconnected)
         if body.reset or body.connection != (p.connection or "local"):
             p.certificate = None
+        if body.connection != "prusalink":
+            body.login = ""
         for key, value in body.model_dump(exclude={"code", "reset"}).items():
             setattr(p, key, value)
+        p.login = body.login or None
         try:
-            if body.code or not pid or body.connection == "cloud":
-                p.set_code(body.code if body.connection == "local" else "")
+            # Cloud keeps no code; leaving PrusaLink drops its password.
+            dropped = was == "prusalink" and body.connection != "prusalink"
+            if body.code or not pid or body.connection == "cloud" or dropped:
+                p.set_code(
+                    body.code if body.connection in ("local", "prusalink") else ""
+                )
         except ValueError:
             raise HTTPException(503, "SECRET_KEY")
         if body.connection != "external":
@@ -208,7 +239,12 @@ def configure(body, db, user, pid):
         p.revision += 1
         p.status = "offline"
         db.add(p)
+        db.flush()
+        if body.connection == "prusalink":
+            ensure_slot(db, p)
         db.commit()
+        # The old live view belongs to the previous settings.
+        prusalink.publish(p.id, None)
         r.changed()
         return {"id": p.id}
 
@@ -220,27 +256,90 @@ def unconnected_settings(body, p, pid):
     have no device link either. Connected printers cannot drop their
     connection: their AMS units and loaded spools would be left without a source.
     """
-    if pid and p.connection not in UNLINKED:
+    if pid and p.connection not in PLACEHOLDER:
         raise HTTPException(409)
-    body.serial = p.serial if pid else UNCONNECTED + uuid.uuid4().hex[:16]
+    keep = pid and p.serial.startswith(UNCONNECTED)
+    body.serial = p.serial if keep else UNCONNECTED + uuid.uuid4().hex[:16]
     body.account_id = None
     body.host, body.code = "", ""
     body.verify, body.files, body.use_remain, body.reset = False, False, False, False
 
 
 def connectable(db, body):
-    """Vendors without a protocol here can only be unconnected or external."""
+    """Each vendor connects over its own protocol; others stay unlinked."""
     if body.connection in UNLINKED or not body.catalog_ref:
         return
     entry = db.scalar(select(m.PrinterModel).filter_by(ref=body.catalog_ref))
-    if entry is not None and not entry.connectable:
+    if entry is None:
+        return
+    protocol = ps.PROTOCOLS.get(entry.vendor) if entry.connectable else None
+    wanted = "prusalink" if body.connection == "prusalink" else "bambu"
+    if protocol != wanted:
         raise HTTPException(422, "catalog_not_connectable")
+
+
+def prusalink_settings(body, p, pid):
+    """PrusaLink needs an address; a new or changed target needs the code.
+
+    Bambu printers cannot switch to PrusaLink: their AMS units would lose
+    their source. The serial stays a hidden placeholder.
+    """
+    if pid and p.connection in BAMBU:
+        raise HTTPException(409)
+    if not body.host:
+        raise HTTPException(422)
+    moved = (
+        not pid
+        or p.connection != "prusalink"
+        or p.host != body.host
+        or (p.login or "") != body.login
+    )
+    if moved and not body.code:
+        raise HTTPException(422)
+    keep = pid and p.serial.startswith(PRUSA)
+    body.serial = p.serial if keep else PRUSA + uuid.uuid4().hex[:16]
+    body.account_id = None
+    body.verify, body.files, body.use_remain, body.reset = False, False, False, False
+
+
+def prusa_unit(db, p):
+    return db.scalar(select(m.Ams).filter_by(printer_id=p.id, kind="prusa"))
+
+
+def ensure_slot(db, p):
+    """A Prusa printer holds one spool: one unit with one slot."""
+    if prusa_unit(db, p):
+        return
+    unit = m.Ams(printer_id=p.id, kind="prusa", unit_index=0)
+    db.add(unit)
+    db.flush()
+    db.add(m.Slot(ams_id=unit.id, slot_index=0, report={}, active=True))
+    db.flush()
+
+
+def leave_prusalink(db, p, body):
+    """Only an empty Prusa printer can change its connection, and not to Bambu."""
+    if body.connection in BAMBU:
+        raise HTTPException(409)
+    unit = prusa_unit(db, p)
+    if unit is None:
+        return
+    slots = list(db.scalars(select(m.Slot).filter_by(ams_id=unit.id)))
+    if any(db.scalar(select(m.Spool.id).filter_by(slot_id=x.id)) for x in slots):
+        raise HTTPException(409, "slot_occupied")
+    for slot in slots:
+        db.delete(slot)
+    db.flush()
+    db.delete(unit)
+    db.flush()
+    p.connection = body.connection
 
 
 def local_settings(body, p, pid):
     """Local mode needs an address; a new or changed target needs the code."""
     body.account_id = None
-    if not body.host:
+    # MQTT and FTPS use fixed ports: a port belongs to PrusaLink addresses only.
+    if not body.host or ":" in body.host:
         raise HTTPException(422)
     if (
         not pid
@@ -264,6 +363,40 @@ def cloud_settings(body, db):
         False,
         False,
     )
+
+
+class Probe(s.Input):
+    host: str = Field(pattern=HOST, min_length=1)
+    login: str = Field(default="", pattern=r"^[^\x00-\x1f:]{0,64}$")
+    code: str = Field(default="", max_length=128)
+    printer_id: int | None = None
+
+
+@router.post("/printers/probe")
+def probe(body: Probe, db: DB, user: Viewer):
+    """Test a PrusaLink address: only reads version and info, never controls."""
+    admin(user)
+    secret = body.code
+    if not secret and body.printer_id:
+        p = get(db, m.Printer, body.printer_id)
+        # The stored secret only goes to its own address and login: an emptied
+        # user would send a Digest password as a plain-text API key.
+        if (
+            p.connection != "prusalink"
+            or p.host != body.host
+            or (p.login or "") != body.login
+        ):
+            raise HTTPException(422)
+        secret = prusaclient.target_of(p).secret
+    if not secret:
+        raise HTTPException(422)
+    target = prusaclient.Target(body.host, body.login, secret)
+    try:
+        return {"ok": True, **prusaclient.identify(target)}
+    except prusaclient.Unauthorized:
+        return {"ok": False, "reason": "auth"}
+    except Exception:  # noqa: BLE001 - any failure means the printer is unreachable
+        return {"ok": False, "reason": "unreachable"}
 
 
 @router.post("/printers/{pid}/address")
@@ -299,6 +432,7 @@ def delete(pid: int, db: DB, user: Viewer):
         db.flush()
         db.delete(p)
         db.commit()
+        prusalink.publish(pid, None)
         r.changed()
 
 
@@ -358,11 +492,57 @@ def create_rfid(db, report):
     return spool
 
 
+def mirror(db, slot, spool):
+    """A Prusa slot shows material and color of its spool for matching."""
+    product = db.get(m.Product, spool.product_id) if spool else None
+    slot.report = (
+        {"material": product.material, "color": (product.colors or [""])[0]}
+        if product
+        else {}
+    )
+
+
+def load_prusa(db, slot, body, user):
+    """Prusa printers report no spool: the user tells Spulenheld what is loaded."""
+    if db.scalar(select(m.Spool.id).filter_by(slot_id=slot.id)) or not body.spool_id:
+        raise HTTPException(409)
+    spool = get(db, m.Spool, body.spool_id)
+    if spool.slot_id or spool.status in ("empty", "archived"):
+        raise HTTPException(409)
+    r.attach(db, spool, slot, user.id)
+    mirror(db, slot, spool)
+    # A running print takes the spool at once, not only on the next poll.
+    r.observe(db, get(db, m.Printer, get(db, m.Ams, slot.ams_id).printer_id))
+    db.commit()
+    r.changed()
+    return {"id": spool.id}
+
+
+@router.post("/slots/{sid}/unload")
+def unload(sid: int, db: DB, user: Editor):
+    """Take the spool out of a Prusa printer; it waits to be put back."""
+    with r.lock:
+        slot = get(db, m.Slot, sid)
+        if get(db, m.Ams, slot.ams_id).kind != "prusa":
+            raise HTTPException(409)
+        spool = db.scalar(select(m.Spool).filter_by(slot_id=sid))
+        if spool is None:
+            raise HTTPException(409)
+        r.detach(db, spool, user.id, "manual")
+        mirror(db, slot, None)
+        db.commit()
+        r.changed()
+        return {"id": spool.id}
+
+
 @router.post("/slots/{sid}/assign")
 def assign(sid: int, body: Assignment, db: DB, user: Editor):
     with r.lock:
         slot = get(db, m.Slot, sid)
-        p = get(db, m.Printer, get(db, m.Ams, slot.ams_id).printer_id)
+        unit = get(db, m.Ams, slot.ams_id)
+        if unit.kind == "prusa":
+            return load_prusa(db, slot, body, user)
+        p = get(db, m.Printer, unit.printer_id)
         if (
             not slot.report
             or p.status != "online"

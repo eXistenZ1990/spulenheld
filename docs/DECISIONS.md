@@ -124,3 +124,15 @@
 - Spools taken out of the AMS (`removed`) stay bookable: they wait for a location and are often the spool put into a Klipper printer next. Only archived spools are hidden.
 - Web form edits send the weight they were loaded with; an unchanged weight keeps the stored one, so a form opened before an external booking cannot undo it.
 - Without a login the limits carry the weight: format check before counting, 5 kg and 120 new phases per hour and code, and no event for reports below 0.01 g. Usage beyond the budget is dropped with 200 rather than refused, since Moonraker would resend a growing amount forever. A leaked address can still book up to the hourly budget; the history keeps every booking, so weights can be corrected, and a new address stops it.
+
+## Prusa printers (2026-12-16)
+
+- Prusa printers connect locally over PrusaLink only. Prusa Connect is left out: its API is undocumented and gives no reliable file access.
+- Spulenheld polls, because PrusaLink cannot push: every 5 s while printing, every 30 s otherwise. Only GET requests are sent; nothing controls the printer.
+- A dedicated worker writes jobs directly instead of translating PrusaLink data into Bambu reports, so `reports.apply_report` stays Bambu-only and each protocol can be tested on its own.
+- Usage comes from the file metadata PrusaLink already parses. Downloading G-code and decoding `.bgcode` (Heatshrink) are left out; without metadata a job goes to review.
+- The first version covers one tool. MMU3 and XL report no active tool, so all usage of a print is booked on the single loaded spool; multi-tool support comes later.
+- The loaded spool is entered by hand in one virtual slot, so assignment, booking, corrections and the check at print start reuse the AMS paths unchanged.
+- A job whose end was not seen is never booked on a guess: it goes to review, and its job id is not opened again.
+- Digest with a user is the default; an empty user sends an API key for older PrusaLink installations. PrusaLink usually runs over plain HTTP, which the form explains.
+

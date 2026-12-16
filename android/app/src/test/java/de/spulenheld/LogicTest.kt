@@ -81,6 +81,10 @@ class LogicTest {
     fun `positions show location path or printer slot`() {
         assertEquals("Keller / Regal", stock.position(stock.spools[0]))
         assertEquals("X1C · AMS · 2", stock.position(stock.spools[1]))
+        val prusa = Printer(2, "MK4S", "online", listOf(Ams(2, "prusa", 0, null, null, listOf(Bay(10, 0, true, Report("PLA", "112233", null, null), 5)))))
+        val loaded = stock.copy(devices = stock.devices.copy(printers = stock.devices.printers + prusa))
+        assertEquals("MK4S · Eingelegte Spule · 1", loaded.position(Spool(id = 5, product_id = 1, slot_id = 10)))
+        assertEquals("AMS 1", unitName(stock.devices.printers[0].units[0]))
         assertEquals("–", stock.place(null))
         assertEquals("Bambu · Basic · PLA · Blau · #112233", stock.title(1))
     }

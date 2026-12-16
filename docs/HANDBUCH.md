@@ -52,7 +52,7 @@ Ein Mindestbestand größer null setzt das Filament auf die Einkaufsliste, sobal
 
 Zuerst fragt der Assistent **Welchen Drucker hast du?**. Wähle den Hersteller, dann die Serie und dann dein Modell anhand der Bilder. Alternativ tippst du den Namen ins Suchfeld, zum Beispiel „P1S“ oder „Ender-3“. Ist dein Drucker nicht dabei, gibst du ihn über **Drucker manuell eingeben** von Hand ein. **Anderes Modell wählen** im nächsten Schritt führt zurück zur Auswahl.
 
-Drucker anderer Hersteller als Bambu Lab verbindet Spulenheld nicht direkt. Läuft der Drucker mit Klipper oder OctoPrint, wähle **Klipper / OctoPrint** (siehe [Klipper und OctoPrint](#klipper-und-octoprint)). Sonst legt Spulenheld ihn **ohne Verbindung** an: Die Karte zeigt Bild und Modell, aber keinen Status, kein AMS und keinen Verbrauch. Für Bambu-Drucker gibt es diese Verbindungsart ebenfalls, wenn du den Drucker erst später einrichten willst.
+Prusa-Drucker verbindet Spulenheld über PrusaLink (siehe [Prusa-Drucker](#prusa-drucker-prusalink)). Drucker anderer Hersteller verbindet Spulenheld nicht direkt. Läuft der Drucker mit Klipper oder OctoPrint, wähle **Klipper / OctoPrint** (siehe [Klipper und OctoPrint](#klipper-und-octoprint)). Sonst legt Spulenheld ihn **ohne Verbindung** an: Die Karte zeigt Bild und Modell, aber keinen Status, kein AMS und keinen Verbrauch. Für Bambu-Drucker gibt es diese Verbindungsart ebenfalls, wenn du den Drucker erst später einrichten willst.
 
 Der Assistent fragt zuerst nach der **Verbindungsart** und nennt jeweils Vor- und Nachteile:
 
@@ -104,6 +104,20 @@ In Fluidd oder Mainsail erscheint dann die Spulenauswahl mit deinen Spulen. Die 
 Während des Drucks sinkt das Restgewicht laufend. Im Verlauf der Spule steht pro Druckphase eine Buchung mit dem Druckernamen. Eine neue Buchung beginnt nach zwei Minuten ohne Verbrauch und zu jeder vollen Stunde. Bei Mehrfarbdrucken bekommt jede Spule ihre eigene Buchung. Unter **Kosten** erscheint der Verbrauch beim Drucker. Energiekosten werden für diese Drucker nicht berechnet, weil Spulenheld die Druckdauer nicht kennt. Status, AMS und Druckaufträge gibt es für diese Verbindungsart nicht.
 
 Die Adresse braucht keine Anmeldung, denn Moonraker kann sich nicht anmelden. Wer sie kennt, kann Spulen lesen und Verbrauch buchen (höchstens 5 kg pro Stunde), aber nichts anlegen, ändern oder löschen. Sie geht ohne HTTPS unverschlüsselt durchs Netz. Verwende sie nur im vertrauenswürdigen LAN. Nur Admins sehen die Adresse. **Adresse neu erzeugen** macht die alte sofort ungültig. Ein Reverse-Proxy muss WebSockets unter `/d/` durchreichen.
+
+### Prusa-Drucker (PrusaLink)
+
+Prusa MK4, MK4S, MK3.9, Core One und MINI sowie der MK3S mit PrusaLink verbindet Spulenheld im LAN über PrusaLink. Wähle im Assistenten das Prusa-Modell und die Verbindungsart **PrusaLink**. Trage die Adresse des Druckers ein, bei Bedarf mit Port (`192.168.1.50` oder `mk4.local:8080`). Benutzer und Passwort stehen am Drucker unter **Einstellungen → Netzwerk → PrusaLink**, der Benutzer heißt meist `maker`. Ältere PrusaLink-Installationen nutzen einen API-Key: Dann das Benutzerfeld leeren und den Key als Passwort eintragen. **Verbindung testen** zeigt Modell, Firmware und Seriennummer und warnt, wenn ein anderes Modell antwortet.
+
+PrusaLink läuft meist über unverschlüsseltes HTTP. Mit Benutzer und Passwort geht das Passwort nicht im Klartext durchs Netz, ein API-Key dagegen schon. Spulenheld fragt den Drucker nur ab und sendet keine Steuerbefehle.
+
+- Die Karte zeigt Zustand, Datei, Fortschritt und Temperaturen. Spulenheld fragt alle 5 Sekunden während eines Drucks und sonst alle 30 Sekunden.
+- Unter **Eingelegte Spule** gibt es genau einen Platz. Den Platz anklicken und die eingelegte Spule wählen. **Spule entnehmen** legt sie unter **Zuletzt entnommen** ab, bis ein Lagerort gewählt ist.
+- Jeder Druck erscheint unter Druckaufträge. Beim Start prüft Spulenheld, ob die Spule reicht. Nach dem Druck bucht es die Gramm aus den Dateidaten von PrusaSlicer, bei einem Abbruch den gedruckten Anteil.
+- **Bitte prüfen** erscheint, wenn die Datei keine Verbrauchsdaten hat oder Spulenheld das Druckende nicht gesehen hat, etwa weil der Drucker länger als 30 Minuten nicht erreichbar war.
+- Änderst du während eines Drucks Adresse oder Benutzer oder trennst du den Drucker, legt Spulenheld den laufenden Druck zur Prüfung vor. Getrennt werden kann ein Prusa-Drucker erst, wenn keine Spule eingelegt ist.
+- Mehrere Werkzeuge (MMU3, XL) werden noch nicht unterschieden. Der ganze Verbrauch eines Drucks geht auf die eingelegte Spule.
+- Lehnt der Drucker die Anmeldung ab, zeigt die Karte „Zugangscode abgelehnt“. Spulenheld versucht es alle 5 Minuten erneut und sofort, wenn du die Zugangsdaten unter **Bearbeiten** änderst.
 
 Auf dem Smartphone bleibt die AMS-Ansicht vollständig bedienbar:
 

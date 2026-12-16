@@ -37,6 +37,7 @@ def summary(e: m.PrinterModel) -> dict:
         "full_name": e.full_name,
         "model_id": e.model_id,
         "connectable": e.connectable,
+        "protocol": ps.PROTOCOLS.get(e.vendor) if e.connectable else None,
         "picture": e.image_status != "missing",
     }
 

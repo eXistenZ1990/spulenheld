@@ -26,8 +26,10 @@ import {
   unlinked,
   type CloudState,
   type Connection,
+  type Protocol,
 } from "./CloudSetup";
 import { ExternalAddress } from "./ExternalAddress";
+import { PrusaProbe, PrusaStatus, type PrusaLive } from "./PrusaLink";
 
 type Slot = {
   id: number;
@@ -70,6 +72,9 @@ type Device = {
   cloud: CloudState | null;
   fingerprint: string | null;
   external_code: string | null;
+  /** PrusaLink user; only admins see it. */
+  login: string | null;
+  live: PrusaLive | null;
   units: Unit[];
 };
 type State = { printers: Device[]; removed: number[]; discovery: boolean };
@@ -116,6 +121,7 @@ export function useLive(enabled: boolean) {
   }, [client, enabled]);
 }
 export function unitName(u: Unit) {
+  if (u.kind === "prusa") return t("prusaUnit");
   return u.kind === "external"
     ? t("external") + (u.index === -1 ? "" : " " + -u.index)
     : u.kind + " " + (u.index >= 128 ? u.index - 127 : u.index + 1);
@@ -159,6 +165,9 @@ function Wizard({
       catalog_ref: null as string | null,
     },
     ...printer,
+    // API-key printers keep their empty user; others start with the default.
+    login:
+      printer?.connection === "prusalink" ? (printer.login ?? "") : "maker",
     code: "",
     reset: false,
   });
@@ -191,6 +200,7 @@ function Wizard({
   // Other vendors have no protocol here yet: they are added unconnected.
   const fixed = !!chosen && !chosen.connectable;
   const cloud = form.connection === "cloud";
+  const prusa = form.connection === "prusalink";
   const external = form.connection === "external";
   const none = unlinked(form.connection);
   // The serial of a connected printer is fixed; unconnected ones get a real one.
@@ -208,9 +218,7 @@ function Wizard({
         ? f.connection === "external"
           ? "external"
           : "none"
-        : f.connection === "none" && !printer
-          ? "local"
-          : f.connection,
+        : linkedMode(m.protocol, f.connection, !printer),
     }));
     setStep("form");
   };
@@ -252,6 +260,7 @@ function Wizard({
         connection,
         account_id,
         catalog_ref,
+        login,
       } = form;
       return api(
         printer ? "printers/" + printer.id : "printers",
@@ -270,6 +279,7 @@ function Wizard({
           reset,
           connection,
           catalog_ref,
+          login: connection === "prusalink" ? login : "",
           account_id: connection === "cloud" ? account_id : null,
         },
       );
@@ -355,8 +365,10 @@ function Wizard({
       {fixed && <p>{t("printerCatalogUnconnectable")}</p>}
       <ModeChoice
         value={form.connection}
-        allowNone={wasUnlinked}
+        // An empty Prusa printer may drop its connection; Bambu printers not.
+        allowNone={wasUnlinked || printer?.connection === "prusalink"}
         allowLinked={!fixed}
+        protocol={chosen ? chosen.protocol : savedProtocol(printer)}
         onChange={(connection) =>
           // Cloud printers store verify/files off; restore safe local defaults.
           set({
@@ -367,7 +379,12 @@ function Wizard({
         }
       />
       {external && <p>{t("externalGuide")}</p>}
-      {none ? null : cloud ? (
+      {none ? null : prusa ? (
+        <>
+          <p>{t("prusaGuide")}</p>
+          <p>{t("prusaPlain")}</p>
+        </>
+      ) : cloud ? (
         <CloudAccount
           accountId={form.account_id}
           onAccount={(account_id) =>
@@ -432,16 +449,22 @@ function Wizard({
           <p>{t("noDiscovery")}</p>
         ))}
       <div className="pair">
-        {(["name", "model", "host", "serial", "extruders", "code"] as const)
+        {(
+          [
+            "name",
+            "model",
+            "host",
+            "serial",
+            "extruders",
+            "login",
+            "code",
+          ] as const
+        )
           .filter((key) => !(key === "model" && chosen))
-          .filter((key) =>
-            none
-              ? key === "name" || key === "model"
-              : !cloud || (key !== "host" && key !== "code"),
-          )
+          .filter((key) => shownField(key, form.connection))
           .map((key) => (
             <label key={key}>
-              {t(key)}
+              {t(prusa ? (prusaFields[key] ?? key) : key)}
               <input
                 readOnly={key === "serial" && serialFixed}
                 type={
@@ -453,12 +476,15 @@ function Wizard({
                 }
                 autoComplete={key === "code" ? "new-password" : "off"}
                 required={
-                  key !== "code" ||
-                  !printer ||
-                  form.reset ||
-                  form.host !== printer.host ||
-                  form.connection !== printer.connection ||
-                  (printer.verify && !form.verify)
+                  key === "login"
+                    ? false
+                    : key !== "code" ||
+                      !printer ||
+                      form.reset ||
+                      form.host !== printer.host ||
+                      form.connection !== printer.connection ||
+                      (prusa && form.login !== (printer.login ?? "")) ||
+                      (printer.verify && !form.verify)
                 }
                 placeholder={key === "code" && printer ? t("keep") : ""}
                 value={form[key]}
@@ -472,6 +498,21 @@ function Wizard({
             </label>
           ))}
       </div>
+      {prusa && (
+        <PrusaProbe
+          // A new address or login must be tested again.
+          key={[form.host, form.login, form.code].join("\n")}
+          host={form.host}
+          login={form.login}
+          code={form.code}
+          printerId={
+            printer?.connection === "prusalink" && form.host === printer.host
+              ? printer.id
+              : undefined
+          }
+          model={form.model}
+        />
+      )}
       <label>
         {t("watts")}
         <input
@@ -492,6 +533,7 @@ function Wizard({
       {(["use_remain", "files", "verify", "reset"] as const).map(
         (k) =>
           !none &&
+          !prusa &&
           (printer || k !== "reset") &&
           (!cloud || k === "use_remain") && (
             <label className="check" key={k}>
@@ -522,6 +564,39 @@ function Wizard({
     </form>
   );
 }
+/** A connected printer keeps its protocol; manual new entries offer both. */
+function savedProtocol(printer?: Device): Protocol | undefined {
+  if (!printer || unlinked(printer.connection)) return undefined;
+  return printer.connection === "prusalink" ? "prusalink" : "bambu";
+}
+/** Linked connection for a connectable model: its protocol decides. */
+function linkedMode(
+  protocol: "bambu" | "prusalink" | null,
+  current: Connection,
+  isNew: boolean,
+): Connection {
+  if (current === "external" || (current === "none" && !isNew)) return current;
+  if (protocol === "prusalink") return "prusalink";
+  return current === "prusalink" || current === "none" ? "local" : current;
+}
+type Field =
+  "name" | "model" | "host" | "serial" | "extruders" | "login" | "code";
+/** Form fields per connection. */
+function shownField(key: Field, connection: Connection) {
+  if (connection === "none" || connection === "external")
+    return key === "name" || key === "model";
+  if (connection === "cloud")
+    return key !== "host" && key !== "code" && key !== "login";
+  if (connection === "prusalink")
+    return key !== "serial" && key !== "extruders";
+  return key !== "login";
+}
+/** PrusaLink wording for shared fields. */
+const prusaFields: Partial<Record<Field, string>> = {
+  host: "prusaHost",
+  login: "prusaLogin",
+  code: "prusaSecret",
+};
 function distance(a: string, b: string) {
   return Math.hypot(
     ...[1, 3, 5].map(
@@ -758,6 +833,9 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
             )}
           </div>
           {cloudProblem(p.cloud) && <p role="alert">{cloudProblem(p.cloud)}</p>}
+          {p.connection === "prusalink" && p.live && (
+            <PrusaStatus live={p.live} />
+          )}
           {p.connection === "external" ? (
             <ExternalAddress
               printerId={p.id}
@@ -770,13 +848,16 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
             !p.units.length && <p>{t("noUnit")}</p>
           )}
           {p.units.map((u) => {
+            // Prusa printers report no spool: any empty bay takes one by hand.
+            const manual = u.kind === "prusa";
             const chosen = u.slots.find(
               (s) =>
                 s.id === selected &&
                 !s.spool &&
-                Object.keys(s.report).length > 0 &&
-                !s.report.uuid,
+                (manual ||
+                  (Object.keys(s.report).length > 0 && !s.report.uuid)),
             );
+            const loaded = manual ? u.slots.find((s) => s.spool) : undefined;
             return (
               <section key={u.id}>
                 <div className="flex gap-3 items-center flex-wrap mb-3">
@@ -844,8 +925,7 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
                         className={cls}
                         disabled={
                           !write ||
-                          !full ||
-                          p.status !== "online" ||
+                          (!manual && (!full || p.status !== "online")) ||
                           action.isPending
                         }
                         onClick={() =>
@@ -862,6 +942,25 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
                     );
                   })}
                 </div>
+                {manual && !loaded && write && !chosen && (
+                  <p>{t("prusaPick")}</p>
+                )}
+                {loaded && write && (
+                  <div className="mt-3">
+                    <Button
+                      variant="secondary"
+                      disabled={action.isPending}
+                      onClick={() =>
+                        action.mutate({
+                          url: "slots/" + loaded.id + "/unload",
+                          body: {},
+                        })
+                      }
+                    >
+                      {t("prusaUnload")}
+                    </Button>
+                  </div>
+                )}
                 {chosen && (
                   <Picker
                     key={chosen.id}

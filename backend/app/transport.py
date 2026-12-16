@@ -11,7 +11,7 @@ import paho.mqtt.client as mqtt
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import cloudlink
+from . import cloudlink, prusalink
 from .db import engine
 from .ingest import PUSH, Superseded, receive, set_status, update
 from .models import CloudAccount, Printer
@@ -130,6 +130,10 @@ def wanted(db) -> dict[tuple, tuple]:
         select(Printer.id, Printer.revision).filter_by(connection="local")
     ):
         result[("local", pid, revision)] = (worker, (pid, revision))
+    for pid, revision in db.execute(
+        select(Printer.id, Printer.revision).filter_by(connection="prusalink")
+    ):
+        result[("prusa", pid, revision)] = (prusalink.worker, (pid, revision))
     for aid, revision in db.execute(select(CloudAccount.id, CloudAccount.revision)):
         printers = tuple(
             tuple(row)

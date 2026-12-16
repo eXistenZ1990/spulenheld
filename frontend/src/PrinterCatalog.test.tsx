@@ -29,12 +29,13 @@ function model(
     full_name: `${manufacturer} ${name}`,
     model_id: null,
     connectable: false,
+    protocol: null,
     picture: true,
     ...extra,
   };
 }
 
-const bambu = { connectable: true };
+const bambu = { connectable: true, protocol: "bambu" as const };
 const models = [
   model(1, "Bambu Lab", "A", "A1", { ...bambu, model_id: "N2S" }),
   model(2, "Bambu Lab", "P", "P1S", { ...bambu, model_id: "C12" }),

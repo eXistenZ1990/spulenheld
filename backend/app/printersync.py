@@ -30,8 +30,9 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_REPO = "OrcaSlicer/OrcaSlicer@main"
 REPO = re.compile(r"^[A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*(@[\w./-]+)?$")
-# Vendors whose printers Spulenheld can connect to.
-CONNECTABLE = frozenset({"BBL"})
+# Vendors whose printers Spulenheld can connect to, and over which protocol.
+PROTOCOLS = {"BBL": "bambu", "Prusa": "prusalink"}
+CONNECTABLE = frozenset(PROTOCOLS)
 # Profile folders that hold no manufacturer of their own.
 SKIP = frozenset({"Custom", "OrcaArena", "OrcaFilamentLibrary", "blacklist"})
 # Bambu discovery reports these older names instead of the profile model id.
@@ -151,7 +152,9 @@ def parse_vendor(configured: str, vendor: str, data: Any) -> list[dict]:
     for full, sub_path in models.items():
         short = full[len(maker) :].strip() if full.startswith(maker + " ") else full
         code = (
-            model_id(configured, vendor, sub_path) if connectable and sub_path else None
+            model_id(configured, vendor, sub_path)
+            if PROTOCOLS.get(vendor) == "bambu" and sub_path
+            else None
         )
         rows.append(
             {

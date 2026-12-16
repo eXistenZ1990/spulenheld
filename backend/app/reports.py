@@ -108,7 +108,7 @@ def log(db, spool, kind, actor=None, source="auto_rfid", previous=None):
     )
 
 
-def detach(db, spool):
+def detach(db, spool, actor=None, source=None):
     previous = spool.slot_id
     spool.slot_id = None
     spool.removed = True
@@ -116,7 +116,8 @@ def detach(db, spool):
         db,
         spool,
         "removed",
-        source="auto_rfid" if spool.tray_uuid else "auto_match",
+        actor,
+        source or ("auto_rfid" if spool.tray_uuid else "auto_match"),
         previous=previous,
     )
     db.flush()

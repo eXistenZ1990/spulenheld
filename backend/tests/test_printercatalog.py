@@ -118,9 +118,13 @@ def test_sync_lists_manufacturers_series_and_models(client, library):
         "P1S",
     )
     assert (p1s["model_id"], p1s["connectable"], p1s["picture"]) == ("C12", True, True)
+    assert p1s["protocol"] == "bambu"
     assert found["Bambu Lab A1 mini"]["model_id"] is None  # model file missing
     assert found["Prusa MK4S"]["series"] == "MK"
-    assert not found["Prusa MK4S"]["connectable"]
+    # Prusa printers connect over PrusaLink; their models carry no device code.
+    assert found["Prusa MK4S"]["connectable"]
+    assert found["Prusa MK4S"]["protocol"] == "prusalink"
+    assert found["Prusa MK4S"]["model_id"] is None
     source = result["sources"][0]
     assert source["name"] == "acme/profiles"
     assert source["status"] == "error" and "Broken" in source["message"]
@@ -203,7 +207,7 @@ def test_printers_without_connection(client, library):
     }
     assert client.post("printers", json=prusa).status_code == 201
     assert client.post("printers", json=dict(prusa, name="Zweiter")).status_code == 201
-    # Other vendors cannot be connected yet.
+    # Prusa printers cannot use the Bambu protocol.
     local = dict(prusa, connection="local", host="p.local", serial="S1", code="1234")
     assert (
         client.post("printers", json=local).json()["detail"]

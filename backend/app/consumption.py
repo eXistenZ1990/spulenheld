@@ -1,7 +1,9 @@
-"""Book filament usage of finished prints from the sliced 3MF on the printer.
+"""Book filament usage of finished prints from the slicing data on the printer.
 
-The same file is read when a print starts to warn about spools that hold too
-little filament. Nothing here ever controls the printer.
+Bambu printers provide the sliced 3MF over FTPS, Prusa printers the file
+metadata over PrusaLink. The same data is read when a print starts to warn
+about spools that hold too little filament. Nothing here ever controls the
+printer.
 """
 
 import ftplib
@@ -24,7 +26,7 @@ from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import costs, reports
+from . import costs, prusaclient, reports
 from . import models as m
 from . import schemas as s
 from .auth import DB, Editor, Viewer
@@ -224,6 +226,37 @@ def allocate(found: list[dict] | None, seen: list[dict], scale: float):
     return usage, complete
 
 
+Reader = Callable[[str, str], list[dict]]
+
+
+def reader(p: m.Printer, fetch) -> Reader | None:
+    """Read the sliced filaments of a job's file and name, if the printer allows."""
+    if p.connection == "prusalink":
+        target = prusaclient.target_of(p)
+        return lambda file, name: prusaclient.usage(target, file)
+    if p.connection != "local" or not p.files:
+        return None
+    ftps = Target(
+        p.host,
+        p.cipher().decrypt(p.encrypted_code).decode(),
+        p.certificate,
+        p.verify,
+    )
+
+    def read(file: str, name: str) -> list[dict]:
+        with fetch(ftps, candidates(file, name)) as archive:
+            return filaments(archive, plate_of(file))
+
+    return read
+
+
+def checked(p: m.Printer | None) -> bool:
+    """Printers whose slicing data is available while they print."""
+    if p is None:
+        return False
+    return p.connection == "prusalink" or (p.connection == "local" and p.files)
+
+
 def event(db, spool, kind, job, grams, user=None, source="auto_print"):
     db.add(
         m.Event(
@@ -295,19 +328,13 @@ def run(job_id, fetch):
                     "color": report.get("color", ""),
                 }
             )
-        target = Target(
-            p.host,
-            p.cipher().decrypt(p.encrypted_code).decode(),
-            p.certificate,
-            p.verify,
-        )
-        files, file, name = p.files, job.file, job.name
+        read = reader(p, fetch)
+        file, name = job.file, job.name
         scale = 1.0 if job.state == "finished" else job.progress / 100
     found = None
-    if files and scale > 0:
+    if read and scale > 0:
         try:
-            with fetch(target, candidates(file, name)) as archive:
-                found = filaments(archive, plate_of(file))
+            found = read(file, name)
         except Exception:  # noqa: BLE001 - the job stays open for manual review
             logger.info("No slicing data for job %s", job_id)
     usage, complete = allocate(found, seen, scale)
@@ -344,10 +371,10 @@ checking: set[int] = set()
 
 
 def check_pending(pid: int) -> list[int]:
-    """Start one check per unchecked running job of a local printer with file access."""
+    """Start one check per unchecked running job of a printer with slicing data."""
     with Session(engine) as db:
         p = db.get(m.Printer, pid)
-        if p is None or p.connection != "local" or not p.files:
+        if not checked(p):
             return []
         running = db.scalars(select(m.Job).filter_by(printer_id=pid, state="running"))
         # Without a file or name there is nothing to download yet.
@@ -389,7 +416,7 @@ def inspect(job_id: int, fetch, pause) -> dict | None:
         if not job or job.state != "running" or job.check is not None:
             return None
         p = db.get(m.Printer, job.printer_id)
-        if p is None or p.connection != "local" or not p.files:
+        if p is None or not checked(p):
             return None
         # Slots the printer already reported as active win ties between identical
         # filaments; allocate keeps this order for equal matches.
@@ -397,19 +424,16 @@ def inspect(job_id: int, fetch, pause) -> dict | None:
         loaded = sorted(occupied(db, p.id), key=lambda e: e["slot_id"] not in active)
         rules = db.get(m.Limits, 1)
         reserve = (rules.reserve_pct, rules.reserve_grams) if rules else DEFAULT_RESERVE
-        target = Target(
-            p.host,
-            p.cipher().decrypt(p.encrypted_code).decode(),
-            p.certificate,
-            p.verify,
-        )
-    found = planned(job_id, target, fetch, pause)
+        read = reader(p, fetch)
+    if read is None:
+        return None
+    found = planned(job_id, read, pause)
     if found is None:
         return {"status": "unknown", "reason": "file", "items": []}
     return evaluate(found, loaded, *reserve)
 
 
-def planned(job_id: int, target: Target, fetch, pause) -> list[dict] | None:
+def planned(job_id: int, read: Reader, pause) -> list[dict] | None:
     """Sliced filaments of the job. A file that is still being uploaded gets one retry.
 
     File and name are read before each attempt: early reports may not carry them yet.
@@ -423,8 +447,7 @@ def planned(job_id: int, target: Target, fetch, pause) -> list[dict] | None:
                 return None
             file, name = job.file, job.name
         try:
-            with fetch(target, candidates(file, name)) as archive:
-                return filaments(archive, plate_of(file))
+            return read(file, name)
         except Exception:  # noqa: BLE001 - reported as an unknown check
             logger.info("No slicing data for the check of %s", name or file)
     return None

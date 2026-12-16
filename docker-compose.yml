@@ -72,6 +72,20 @@ services:
       - certificates:/certs:ro
       - data:/data
     command: python /demo/demo.py
+  prusa:
+    # Fake PrusaLink printer at prusa:8080 (user maker, password demo-only).
+    profiles: [demo]
+    pull_policy: never
+    image: ${COMPOSE_PROJECT_NAME}-app:local
+    depends_on:
+      spulenheld: {condition: service_healthy}
+    volumes:
+      - ./simulator:/demo:ro
+    command: python /demo/prusalink.py serve 8080
+    # The app's health check asks /api/health, which the fake does not serve.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 8080), 2)"]
+      interval: 10s
 volumes:
   certificates:
   data:

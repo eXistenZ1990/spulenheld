@@ -10,3 +10,6 @@ Use isolated Compose projects for browser tests. The inventory test uses a fresh
 For e2e/comfort.spec.ts use a fresh, disposable Compose project on port 18083 with TEST_URL=http://127.0.0.1:18083 and COMFORT_TEST=1. Install pdftoppm (Poppler) on the test host. The test restores its own backup. Never run this test against user data.
 
 For e2e/external.spec.ts use a fresh, disposable Compose project on port 18084 with TEST_URL=http://127.0.0.1:18084 and EXTERNAL_TEST=1. Set DATABASE_URL to SQLite and leave HA_MQTT_HOST and SMTP_HOST empty, so the test never touches user data or services.
+
+For e2e/prusa.spec.ts use a fresh, disposable Compose project with the demo profile on port 18085, with TEST_URL=http://127.0.0.1:18085, PRUSA_TEST=1 and PRUSA_PROJECT set to that project name. Set DATABASE_URL to SQLite. The fake PrusaLink printer runs as service prusa; never point the test at a real printer or user data.
+
