@@ -20,7 +20,7 @@ from sqlalchemy import Date, DateTime, LargeBinary, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from . import reports
+from . import drying, reports
 from .auth import DB, Viewer
 from .db import Base, engine
 from .printers import UNCONNECTED, admin
@@ -66,18 +66,24 @@ MIRRORED = (
 )
 
 
-# Version 1 backups predate these tables and may lack them. Version 2 backups
-# list every table, so any missing table means a truncated or edited file;
+# Tables older backups may lack, by backup version. The newest version lists
+# every table, so any missing table means a truncated or edited file;
 # restoring it would empty that table.
-LATER = frozenset({"channels", "cloud_accounts", "jobs", "notices"})
-VERSION = 2
+DRYING = frozenset({"dryings", "drying_limits"})
+LATER = {
+    1: frozenset({"channels", "cloud_accounts", "jobs", "notices"}) | DRYING,
+    2: DRYING,
+}
+VERSION = 3
+# Not backed up: logins, and the sampling clock, which restarts after a restore.
+SKIPPED = ("credentials", "drying_clock")
 
 
 def tables():
     return [
         t
         for t in Base.metadata.sorted_tables
-        if t.name != "credentials" and t.name not in MIRRORED
+        if t.name not in SKIPPED and t.name not in MIRRORED
     ]
 
 
@@ -135,10 +141,10 @@ def check(obj):
     """Refuse truncated or foreign backups before anything is deleted."""
     if not isinstance(obj, dict) or not isinstance(obj.get("tables"), dict):
         raise TypeError("backup without tables")
-    if obj.get("version") not in (1, VERSION):
+    if obj.get("version") not in (*LATER, VERSION):
         raise ValueError("unsupported backup version")
     data = obj["tables"]
-    optional = LATER if obj["version"] == 1 else frozenset()
+    optional = LATER.get(obj["version"], frozenset())
     for t in tables():
         if t.name not in data and t.name not in optional:
             raise ValueError(f"backup lacks table {t.name}")
@@ -258,6 +264,11 @@ def restore_data(db, raw):
                                 .where(t.c.id == identifier)
                                 .values(parent_id=parent)
                             )
+                if obj["version"] < VERSION:
+                    # Backups before the drying log: fill in what the
+                    # migration fills in.
+                    drying.backfill(db)
+                    db.flush()
                 # Sequence changes outlive a rollback: set them only once every
                 # table is in, from the rows actually stored.
                 previous = sequences(db)

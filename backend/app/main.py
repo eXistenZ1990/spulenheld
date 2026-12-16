@@ -21,6 +21,7 @@ from . import (
     cloudaccounts,
     consumption,
     costs,
+    drying,
     external,
     homeassistant,
     notify,
@@ -48,6 +49,8 @@ async def startup(app):
             ).start()
         if os.getenv("NOTIFY_SECONDS", "60") != "0":
             threading.Thread(target=notify.loop, args=(stop,), daemon=True).start()
+        if drying.interval():
+            threading.Thread(target=drying.loop, args=(stop,), daemon=True).start()
         if catalogsync.interval() > 0 and catalogsync.urls():
             threading.Thread(target=catalogsync.loop, args=(stop,), daemon=True).start()
         if catalogsync.interval() > 0 and printersync.repo():
@@ -127,6 +130,7 @@ def present(row, db):
         "meters": round(length, 2),
         "percent": round(100 * row.remaining / row.initial, 1),
         "number": f"S-{row.id:04}",
+        **drying.view(db, row),
     }
 
 
@@ -156,6 +160,12 @@ def register(model, schema, output):
                 values = {k: v for k, v in values.items() if k != "barcodes"}
             barcodes.ensure_unique(db, row.id, values.get("barcodes", []))
         changes = []
+        # Drying rules compare the dates before and after this save.
+        before = (
+            {"opened": row.opened, "dried": row.dried}
+            if isinstance(row, m.Spool) and not new
+            else {}
+        )
         loaded = getattr(body, "loaded_remaining", None)
         if isinstance(row, m.Spool) and not new and loaded == body.remaining:
             values["remaining"] = body.remaining = row.remaining
@@ -179,6 +189,7 @@ def register(model, schema, output):
         db.add(row)
         db.flush()
         if isinstance(row, m.Spool):
+            drying.edited(db, row, before, user.id)
             for kind in changes or ["created" if new else "updated"]:
                 record(db, row, user, kind, operation)
         db.commit()
@@ -253,7 +264,7 @@ def events(item_id: int, user: Viewer, db: DB):
     )
 
 
-for module in (overview, transfer, backups):
+for module in (overview, transfer, backups, drying):
     app.include_router(module.router, prefix="/api/v1")
 app.include_router(printers.router, prefix="/api/v1")
 app.include_router(cloudaccounts.router, prefix="/api/v1")

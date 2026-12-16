@@ -13,3 +13,4 @@ For e2e/external.spec.ts use a fresh, disposable Compose project on port 18084 w
 
 For e2e/prusa.spec.ts use a fresh, disposable Compose project with the demo profile on port 18085, with TEST_URL=http://127.0.0.1:18085, PRUSA_TEST=1 and PRUSA_PROJECT set to that project name. Set DATABASE_URL to SQLite. The fake PrusaLink printer runs as service prusa; never point the test at a real printer or user data.
 
+For e2e/drying.spec.ts use a fresh, disposable Compose project on port 18087 with TEST_URL=http://127.0.0.1:18087 and DRYING_TEST=1. Set DATABASE_URL to SQLite and leave HA_MQTT_HOST and SMTP_HOST empty. Never run this test against user data.

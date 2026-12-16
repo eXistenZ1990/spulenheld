@@ -37,7 +37,7 @@ export const comfortLabels = {
   limits: "Warnschwellen|Alert thresholds",
   grams: "Restgewicht unter (g)|Remaining below (g)",
   humidityLimit: "Feuchtestufe ab (1–5)|Humidity level from (1–5)",
-  days: "Tage seit Öffnung oder Trocknung (0 = aus)|Days since opening or drying (0 = off)",
+  days: "Trocknungsfrist für andere Materialien in Tagen an der Luft (0 = aus)|Drying deadline for other materials in days in air (0 = off)",
   saved: "Gespeichert|Saved",
   created: "Angelegt|Created",
   updated: "Bearbeitet|Updated",

@@ -13,6 +13,7 @@ services:
       DISCOVERY: ${DISCOVERY:-0}
       SECRET_KEY: ${SECRET_KEY:-}
       NOTIFY_SECONDS: ${NOTIFY_SECONDS:-60}
+      DRYING_SECONDS: ${DRYING_SECONDS:-60}
       TZ: ${TZ:-Europe/Berlin}
       NOTIFY_LANGUAGE: ${NOTIFY_LANGUAGE:-de}
       SMTP_HOST: ${SMTP_HOST:-}

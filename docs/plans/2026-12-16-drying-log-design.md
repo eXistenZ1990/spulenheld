@@ -1,6 +1,6 @@
 # Drying log
 
-Status: design approved 2026-12-16, not implemented yet.
+Status: design approved and implemented 2026-12-16. Sampling runs in its own thread (DRYING_SECONDS, default 60) instead of the notification loop, so NOTIFY_SECONDS=0 does not stop it. PCTG got its own default so it does not match PC. `GET /dryers` serves the dryer suggestions. The spool form's newer `dried` date and a newly set `opened` both start with the hours since max(opened, dried). Backups move to version 3 and leave out `drying_clock`. After a review: imports apply the same start rule, `dried` never falls behind the newest drying, dates may be one day ahead for browsers east of the server, and the clock moves by compare-and-swap.
 
 ## Goal
 

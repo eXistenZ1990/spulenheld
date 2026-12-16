@@ -44,6 +44,16 @@ Zum Wiegen die Spule mit Leerspule auf die Waage legen und das **Bruttogewicht**
 
 Ein Mindestbestand größer null setzt das Filament auf die Einkaufsliste, sobald weniger nutzbare Spulen vorhanden sind. Leere und archivierte Spulen zählen nicht.
 
+## Trocknung
+
+Die Spulendetails zeigen unter **Trockengänge**, wie lange eine geöffnete Spule schon an der Luft liegt und wie lange ihr Material dort liegen darf, etwa „12 / 30 Tage an der Luft“. Verschlossene Spulen zählen erst ab dem Öffnen.
+
+**Getrocknet …** erfasst einen Trockengang mit Datum, Dauer, Temperatur und Trockner. Dauer und Temperatur sind aus den Trocknungswerten des Filaments vorbelegt, beim Trockner schlägt Spulenheld frühere Einträge vor. Danach beginnt die Zeit an der Luft wieder bei null. Ein Trockengang mit älterem Datum landet nur in der Liste. Wer im Spulenformular das Feld **Zuletzt getrocknet** auf ein neueres Datum setzt, erfasst ebenfalls einen Trockengang, nur ohne Details. Das gilt auch für die Android-App.
+
+Zeit an einem Lagerort mit dem Häkchen **Trocken** (Trockenbox, Beutel mit Trockenmittel) zählt nicht, ebenso Zeit in einem AMS, dessen Feuchtestufe unter der Grenze aus den **Warnschwellen** liegt. Ein AMS ohne Feuchtewert und Drucker ohne AMS gelten als feucht. Spulenheld zählt einmal pro Minute nach (`DRYING_SECONDS`, 0 schaltet es ab). Wer eine Spule umlagert, verschiebt also höchstens eine Minute in die falsche Spalte.
+
+Admins legen unter **Übersicht → Trocknungsfristen je Material** fest, wie viele Tage an der Luft ein Material verträgt. Voreingestellt sind PLA 60, PETG und PCTG 30, ABS und ASA 30, TPU 10, PA und PC 5 sowie PVA 3 Tage. Ein Eintrag gilt für jedes Material, das so beginnt, PETG also auch für PETG-CF. 0 schaltet die Warnung für dieses Material ab. Für Materialien ohne Eintrag gilt die Frist aus den **Warnschwellen**. Überschreitet eine Spule ihre Frist, erscheint **Trocknung prüfen** in der Übersicht und als Benachrichtigung.
+
 ## Drucker, AMS und Druckaufträge
 
 ![Drucker mit AMS und Druckaufträgen](handbuch/printers.png)

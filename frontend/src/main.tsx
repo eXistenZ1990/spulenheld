@@ -50,7 +50,8 @@ import {
   type Row,
   type Inventory,
 } from "./data";
-import { Editor } from "./Editor";
+import { Editor, fieldLabel } from "./Editor";
+import { DryingPanel } from "./Drying";
 import { Button } from "./ui/button";
 import "./style.css";
 import { Dashboard, History } from "./Dashboard";
@@ -336,6 +337,9 @@ function Page({
                   </Link>
                 </Button>
               )}
+              {k === "spools" && (
+                <DryingPanel data={data} spool={row} write={write} />
+              )}
               {k === "spools" && <History id={Number(row.id)} />}
               {del.error && <p role="alert">{del.error.message}</p>}
               <dl className="pair">
@@ -348,7 +352,7 @@ function Page({
                   })
                   .map((key) => (
                     <div key={key}>
-                      <dt>{t(key)}</dt>
+                      <dt>{fieldLabel(key)}</dt>
                       <dd>
                         {key === "product_id"
                           ? title(data, k, row)
@@ -358,9 +362,11 @@ function Page({
                               ? place(data, row[key])
                               : key === "status"
                                 ? t(String(row[key]))
-                                : Array.isArray(row[key])
-                                  ? (row[key] as string[]).join(", ")
-                                  : String(row[key])}
+                                : typeof row[key] === "boolean"
+                                  ? t(row[key] ? "yes" : "no")
+                                  : Array.isArray(row[key])
+                                    ? (row[key] as string[]).join(", ")
+                                    : String(row[key])}
                       </dd>
                     </div>
                   ))}

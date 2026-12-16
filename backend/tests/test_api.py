@@ -14,6 +14,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("PRINTER_WORKERS", "0")
     monkeypatch.setenv("BACKUP_HOURS", "0")
     monkeypatch.setenv("NOTIFY_SECONDS", "0")
+    monkeypatch.setenv("DRYING_SECONDS", "0")
     monkeypatch.setenv("CATALOG_HOURS", "0")
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("SECRET_KEY", "b" * 40)

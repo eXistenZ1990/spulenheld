@@ -90,6 +90,18 @@ Jobs: PRINTING or PAUSED with an unknown PrusaLink job id opens a job (`task` = 
 
 The demo profile runs `simulator/prusalink.py` as `prusa:8080` (Digest `maker`/`demo-only`, API key `demo-key`); the backend tests use the same fake.
 
+## Drying
+
+`app/drying.py` keeps a drying log and the time spools spend in humid air. `dryings` holds one row per drying (date, optional hours, temperature, dryer); `spools.dried` mirrors the newest date, so older clients and the app keep working. `spools.exposed_hours` counts hours in humid air since opening or the newest drying.
+
+A thread runs `drying.sample` every DRYING_SECONDS (default 60, 0 switches it off). It adds the time since `drying_clock.tick` to every opened, active spool with remaining weight that is neither in a location with `locations.dry` nor in a slot of an AMS whose humidity level is known and below `limits.humidity`. An AMS without humidity and printers without an AMS (external, Prusa) count as humid air. The addition is one UPDATE; a clock moving backwards adds nothing and restarts from now. After downtime the whole gap counts at the place the spool is in at the next pass. The tick moves by compare-and-swap, so several application processes never count one interval twice. Errors are logged and the next pass catches up, because the tick only moves on success.
+
+`POST /spools/{id}/dryings` (editor) stores a drying; the newest one sets `dried` and resets `exposed_hours`, an older one only joins the history. `DELETE /dryings/{id}` recomputes `dried`; the reset time is not restored. `GET /dryers` lists dryer names for suggestions. The spool form keeps its date field: a newer `dried` records a drying without details, and both that and a newly set `opened` start with the hours since max(opened, dried), as the form only knows days. Imported spools follow the same rule. A stale form or queued offline edit cannot move `dried` behind the newest drying. Drying dates may be one day ahead of the server, for browsers east of it.
+
+`drying_limits` holds days per material (defaults from the migration: PLA 60, PETG 30, PCTG 30, ABS 30, ASA 30, TPU 10, PA 5, PC 5, PVA 3). A product's material uses the longest entry it starts with, case-insensitively; no match uses `limits.days`; 0 turns the warning off. `overview.dry` lists spools whose `exposed_hours / 24` exceeds their deadline, so notifications and Home Assistant follow without changes. Spool responses carry `exposed_days` and `dry_limit_days`. `PUT /drying-limits` (admin) replaces the table.
+
+Backups (version 3) include `dryings` and `drying_limits` but not `drying_clock`, which restarts after a restore. Restoring an older backup runs `drying.backfill`: default deadlines, one drying per `dried` date and the hours since max(opened, dried), as the migration does.
+
 ## Costs
 
 `app/costs.py` derives stock value and consumption costs from the event log; `app/pricing.py` holds the price per gram (spool price, else product list price, divided by the initial net weight). Every event writer (`main.record`, `reports.log`, `consumption.event`) stores that price as `data.price`, so later price edits do not rewrite history. Older events without it fall back to the current price.

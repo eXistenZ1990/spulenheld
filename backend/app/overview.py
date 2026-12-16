@@ -1,6 +1,5 @@
 import os
 from collections import Counter
-from datetime import date
 from io import BytesIO
 from typing import Literal
 
@@ -15,8 +14,8 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 from sqlalchemy import select
 
+from . import drying, reports
 from . import models as m
-from . import reports
 from .auth import DB, Viewer
 from .printers import admin
 from .schemas import Input
@@ -88,12 +87,7 @@ def summarize(db):
             value += price * spool.remaining / spool.initial
         if spool.remaining < rules.grams:
             low.append(spool.id)
-        if (
-            rules.days
-            and spool.opened
-            and (date.today() - max(spool.opened, spool.dried or spool.opened)).days
-            > rules.days
-        ):
+        if drying.due(db, spool):
             dry.append(spool.id)
     shopping = [
         {"id": p.id, "stock": stock[p.id], "need": p.minimum - stock[p.id]}

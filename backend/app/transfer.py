@@ -9,8 +9,8 @@ from typing import Literal
 from fastapi import APIRouter, Body, HTTPException, Response
 from sqlalchemy import select
 
+from . import drying, reports
 from . import models as m
-from . import reports
 from . import schemas as s
 from .auth import DB, Editor, Viewer
 
@@ -216,7 +216,9 @@ def load(db, data, user):
                     db.add(obj)
                     db.flush()
                 ids[kind][old] = obj.id
-                if kind == "spools":
+                if isinstance(obj, m.Spool):
+                    # Imported dates start the time in air like the form does.
+                    drying.edited(db, obj, {}, user.id)
                     reports.log(db, obj, "imported", user.id, "manual")
             if len(deferred) == before:
                 raise ValueError()

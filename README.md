@@ -25,7 +25,7 @@ Auf der Startseite zählen alle Spulen mit positivem Restgewicht außer leeren u
 
 Unter **Filamente → Bearbeiten → Weitere Angaben** lassen sich Mindestbestand in Spulen und ein Shop-Link festlegen. Die Einkaufsliste zeigt pro Filament die Differenz zwischen Mindestbestand und verfügbarem Bestand. Null deaktiviert den Mindestbestand. Die Spulendetails enthalten den Gewichtsverlauf mit Datum, Ereignis und Gramm.
 
-In **Übersicht → Warnschwellen** können Admins die Standardwerte ändern. Eine Warnung erscheint unter 100 g, bei einer Feuchtestufe ab 4 von 5 an verbundenen AMS-Einheiten oder nach mehr als 30 Tagen seit Öffnung bzw. letzter Trocknung. Die Feuchtestufe ist keine Prozentangabe. Null Tage schaltet den Trocknungshinweis ab. Beim Druckstart warnt Spulenheld, wenn eine Spule weniger hat als geplant plus Reserve (Standard 10 %, mindestens 10 g). Warnungen erscheinen in der Weboberfläche.
+In **Übersicht → Warnschwellen** können Admins die Standardwerte ändern. Eine Warnung erscheint unter 100 g, bei einer Feuchtestufe ab 4 von 5 an verbundenen AMS-Einheiten oder wenn eine geöffnete Spule länger an der Luft lag, als ihr Material verträgt (Fristen je Material unter **Trocknungsfristen je Material**, sonst 30 Tage). Zeit an einem trockenen Lagerort oder in einem trockenen AMS zählt nicht. Die Feuchtestufe ist keine Prozentangabe. Null Tage schaltet den Trocknungshinweis ab. Beim Druckstart warnt Spulenheld, wenn eine Spule weniger hat als geplant plus Reserve (Standard 10 %, mindestens 10 g). Warnungen erscheinen in der Weboberfläche.
 
 ## QR-Etiketten und Offline-Modus
 

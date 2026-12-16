@@ -31,6 +31,10 @@ const codes = (value: unknown) =>
   String(value ?? "")
     .split(/[\s,]+/)
     .filter(Boolean);
+// Yes/no fields, shown as checkboxes.
+export const flags = ["dry"];
+/** Labels of fields whose key also names something else. */
+export const fieldLabel = (key: string) => t(key === "dry" ? "dryPlace" : key);
 const choices: Record<string, string[]> = {
   status: ["new", "active", "empty", "archived"],
   diameter: ["1.75", "2.85"],
@@ -90,6 +94,10 @@ export function Editor({
         )
           continue;
         const value = String(v[key] ?? "").trim();
+        if (flags.includes(key)) {
+          body[key] = v[key] === true;
+          continue;
+        }
         body[key] =
           key === "colors"
             ? value.split(",").map((s) => s.trim())
@@ -152,6 +160,17 @@ export function Editor({
       onChange: (e: { target: { value: string } }) =>
         change(key, e.target.value),
     };
+    if (flags.includes(key))
+      return (
+        <label className="check" key={key}>
+          <input
+            type="checkbox"
+            checked={v[key] === true}
+            onChange={(e) => set({ ...v, [key]: e.target.checked })}
+          />
+          {fieldLabel(key)}
+        </label>
+      );
     return (
       <label key={key}>
         {t(key)}

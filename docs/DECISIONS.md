@@ -138,6 +138,17 @@
 - Digest with a user is the default; an empty user sends an API key for older PrusaLink installations. PrusaLink usually runs over plain HTTP, which the form explains.
 
 
+## Drying log (2026-12-16)
+
+- The warning counts time in humid air instead of days since opening or drying, with a deadline per material. Time in a dry location or an AMS below the humidity limit does not count.
+- Time in air is sampled every minute by its own thread instead of hooks on every move: moves happen in many paths (web, app, AMS reports, Prusa unload, scanning), and a missed one would silently corrupt a per-spool clock. A move costs at most one sample interval of accuracy.
+- The sampling runs in its own thread with DRYING_SECONDS rather than in the notification loop, so switching notifications off (NOTIFY_SECONDS=0) does not stop the counting.
+- An AMS without a humidity value and printers without an AMS count as humid air: Spulenheld cannot see their state, and a warning too early is cheaper than a wet spool.
+- Deadlines match materials by prefix (PETG covers PETG-CF). PCTG has its own entry so it does not fall under PC.
+- `spools.dried` stays as a mirror of the newest drying, and the form's date field creates a drying, so the Android app needs no change.
+- Existing spools start with the days since max(opened, dried), so the first new warning matches the old rule.
+- The sampling clock is not backed up: after a restore the counting restarts instead of crediting the time since the backup.
+
 ## First startup and demo readiness
 
 - The catalog picker waits for the initial import so a query against an empty mirror cannot leave a cached empty result after the import.

@@ -49,6 +49,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("PRINTER_WORKERS", "0")
     monkeypatch.setenv("BACKUP_HOURS", "0")
     monkeypatch.setenv("NOTIFY_SECONDS", "0")
+    monkeypatch.setenv("DRYING_SECONDS", "0")
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     engine = create_engine(f"sqlite:///{tmp_path / 'jobs.db'}")
 

@@ -6,11 +6,12 @@ import { costLabels } from "./costLabels";
 import { checkLabels } from "./checkLabels";
 import { externalLabels } from "./externalLabels";
 import { prusaLabels } from "./prusaLabels";
+import { dryingLabels } from "./dryingLabels";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 export const sections = ["spools", "products", "brands", "locations"] as const;
 export type Section = (typeof sections)[number];
-export type Value = string | number | string[] | null;
+export type Value = string | number | boolean | string[] | null;
 export type Row = Record<string, Value>;
 export type Inventory = Record<Section, Row[]>;
 export const fields = {
@@ -19,7 +20,7 @@ export const fields = {
   products:
     "brand_id name material variant color_name colors diameter density minimum shop price barcodes nozzle_min nozzle_max bed_min bed_max drying_temp drying_hours tray_info_idx image_url notes",
   brands: "name tare website",
-  locations: "name parent_id description humidity_note",
+  locations: "name parent_id description humidity_note dry",
 };
 export const numeric =
   "product_id location_id brand_id parent_id initial remaining tare minimum price diameter density nozzle_min nozzle_max bed_min bed_max drying_hours drying_temp".split(
@@ -34,6 +35,7 @@ const labels: Record<string, string> = {
   ...checkLabels,
   ...externalLabels,
   ...prusaLabels,
+  ...dryingLabels,
   spools: "Spulen|Spools",
   products: "Filamente|Filaments",
   brands: "Marken|Brands",

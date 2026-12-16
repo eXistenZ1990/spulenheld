@@ -158,6 +158,8 @@ class Location(Entity):
     parent_id: M[int | None] = col(ForeignKey("locations.id"))
     description: M[str]
     humidity_note: M[str]
+    # A dry box or a bag with desiccant: time here does not count as time in air.
+    dry: M[bool] = col(default=False, server_default="0")
 
 
 class CloudAccount(Entity):
@@ -274,6 +276,8 @@ class Spool(Entity):
     tag_uid: M[str | None] = col(unique=True)
     nfc_id: M[str | None] = col(unique=True)
     notes: M[str]
+    # Hours in humid air since opening or the last drying (see drying.py).
+    exposed_hours: M[float] = col(default=0.0, server_default="0")
 
 
 class Event(Entity):
@@ -323,3 +327,31 @@ class Notice(Entity):
     __tablename__ = "notices"
     key: M[str] = col(unique=True)
     created: M[datetime] = col(default=utcnow)
+
+
+class Drying(Entity):
+    """One drying of a spool. Spool.dried mirrors the newest date."""
+
+    __tablename__ = "dryings"
+    spool_id: M[int] = col(ForeignKey("spools.id", ondelete="CASCADE"), index=True)
+    user_id: M[int | None] = col(ForeignKey("users.id", ondelete="SET NULL"))
+    date: M[date]
+    hours: M[float | None]
+    temp: M[int | None]
+    dryer: M[str] = col(default="", server_default="")
+    created: M[datetime] = col(default=utcnow)
+
+
+class DryingLimit(Entity):
+    """Days a spool of this material may spend in humid air before drying."""
+
+    __tablename__ = "drying_limits"
+    material: M[str] = col(unique=True)
+    days: M[int]
+
+
+class DryingClock(Entity):
+    """The time of the last exposure sample (one row, not backed up)."""
+
+    __tablename__ = "drying_clock"
+    tick: M[datetime]

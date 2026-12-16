@@ -80,6 +80,7 @@ class Location(Input):
     parent_id: int | None = None
     description: str = ""
     humidity_note: str = ""
+    dry: bool = False
 
 
 class Spool(Input):
@@ -130,6 +131,8 @@ class SpoolOut(Spool):
     percent: float
     meters: float
     slot_id: int | None
+    exposed_days: float
+    dry_limit_days: int | None
 
 
 class MobileEdit(Input):

@@ -14,6 +14,7 @@ import { api, date, t, lookup, title, type Inventory } from "./data";
 import { query, unitName } from "./Printers";
 import { Button } from "./ui/button";
 import { needText, type CheckItem } from "./FilamentCheck";
+import { DryingLimits, exposureText } from "./Drying";
 type Entry = {
   id: number;
   spool_id: number;
@@ -328,7 +329,7 @@ export function Dashboard({
                       {r.number} · {t(key)}
                     </span>
                     <b>
-                      {key === "low" ? r.remaining + " g" : r.dried || r.opened}
+                      {key === "low" ? r.remaining + " g" : exposureText(r)}
                     </b>
                   </Link>
                 )
@@ -353,6 +354,7 @@ export function Dashboard({
             </a>
           )}
           {admin && <Rules limits={o.limits} />}
+          {admin && <DryingLimits />}
         </article>
         <article className="panel" id="shopping">
           <h2>
