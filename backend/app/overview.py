@@ -68,6 +68,8 @@ def summarize(db):
     materials: Counter[str] = Counter()
     low = []
     dry = []
+    # Current time in air of due spools: the inventory a page holds may be older.
+    exposure = []
     weight = 0.0
     value = 0.0
     unpriced = 0
@@ -87,8 +89,10 @@ def summarize(db):
             value += price * spool.remaining / spool.initial
         if spool.remaining < rules.grams:
             low.append(spool.id)
-        if drying.due(db, spool):
+        info = drying.view(db, spool)
+        if info["dry_due"]:
             dry.append(spool.id)
+            exposure.append({"id": spool.id, **info})
     shopping = [
         {"id": p.id, "stock": stock[p.id], "need": p.minimum - stock[p.id]}
         for p in items.values()
@@ -104,6 +108,7 @@ def summarize(db):
         "materials": materials,
         "low": low,
         "dry": dry,
+        "exposure": exposure,
         "shopping": shopping,
         "short": short,
         "limits": rules,

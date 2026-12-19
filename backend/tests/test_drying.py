@@ -1,4 +1,5 @@
 import datetime as dt
+import json
 
 import pytest
 from test_api import admin, client  # noqa: F401 - shared fixture
@@ -32,7 +33,9 @@ def exposed(sid, hours=None):
     db = session()
     row = db.get(m.Spool, sid)
     if hours is not None:
+        # Counted from the last sample on, as if set before it.
         row.exposed_hours = hours
+        row.exposed_from = None
         db.commit()
     return row.exposed_hours
 
@@ -139,9 +142,15 @@ def test_drying_resets_the_time_in_air(client):  # noqa: F811
     assert [e["kind"] for e in events][:2] == ["dried", "dried"]
     assert events[1]["data"]["temp"] == 50
     # Deleting the newest drying falls back to the older date.
-    assert client.delete(f"dryings/{history[0]['id']}").status_code == 204
+    newest_id = history[0]["id"]
+    # The path names the spool, so a page showing another spool deletes nothing.
+    other = spool(client, 1)["id"]
+    assert client.delete(f"spools/{other}/dryings/{newest_id}").status_code == 404
+    assert client.delete(f"spools/{sid}/dryings/{newest_id}").status_code == 204
     assert client.get(f"spools/{sid}").json()["dried"] == "2026-01-15"
-    assert client.delete(f"dryings/{history[0]['id']}").status_code == 404
+    assert client.delete(f"spools/{sid}/dryings/{newest_id}").status_code == 404
+    # Ids are never reused, so that stale id cannot hit a new drying.
+    assert client.post(f"spools/{sid}/dryings", json={}).json()["id"] > newest_id
 
 
 def test_drying_defaults_to_today_and_validates(client):  # noqa: F811
@@ -188,7 +197,8 @@ def test_the_spool_form_records_a_newer_dried_date(client):  # noqa: F811
     # A stale form cannot move the date behind the newest drying.
     assert client.get(f"spools/{row['id']}").json()["dried"] == "2026-03-01"
     kinds = [e["kind"] for e in client.get(f"spools/{row['id']}/events").json()]
-    assert kinds.count("dried") == 3  # one per changed date, none duplicated
+    # Only the accepted date is an event; the refused corrections are not.
+    assert kinds.count("dried") == 1
 
 
 def test_opening_starts_with_the_days_since_opening(client):  # noqa: F811
@@ -341,3 +351,115 @@ def test_imported_spools_start_with_their_dates(client):  # noqa: F811
     assert 5 <= copy["exposed_days"] < 6
     history = client.get(f"spools/{copy['id']}/dryings").json()
     assert [h["date"] for h in history] == [dried]
+
+
+def test_spool_writes_refuse_future_dried_dates(client):  # noqa: F811
+    pid = product(client)
+    later = (TODAY + dt.timedelta(days=2)).isoformat()
+    body = {"product_id": pid, "initial": 1000, "remaining": 800, "tare": 200}
+    assert client.post("spools", json=body | {"dried": later}).status_code == 422
+    sync = {"operation": "0" * 8 + "-0000-0000-0000-" + "0" * 12, "spool": body}
+    sync["spool"] = body | {"dried": later}
+    assert client.post("mobile/sync", json=sync).status_code == 422
+    row = spool(client, pid)
+    # One day of slack for browsers east of the server.
+    tomorrow = (TODAY + dt.timedelta(days=1)).isoformat()
+    put = client.put(f"spools/{row['id']}", json=body | {"dried": tomorrow})
+    assert put.status_code == 200
+    exported = client.get("export/json").json()
+    for item in exported["spools"]:
+        item["dried"] = later
+    headers = {"Content-Type": "application/octet-stream"}
+    imported = client.post(
+        "import/json?preview=false", headers=headers, content=json.dumps(exported)
+    )
+    assert imported.status_code == 422
+
+
+def test_a_reset_does_not_regain_downtime(client):  # noqa: F811
+    sid = spool(client, product(client), opened=TODAY.isoformat())["id"]
+    db = session()
+    start = dt.datetime(2026, 1, 1, 12)
+    drying.sample(db, start)  # last sample before ten days of downtime
+    back = start + dt.timedelta(days=10)
+    drying.restart(db.get(m.Spool, sid), 0.0, back)  # dried right after restart
+    other = spool(client, 1, opened=TODAY.isoformat())["id"]
+    db.get(m.Spool, other).exposed_from = None
+    db.get(m.Spool, other).exposed_hours = 0.0
+    db.commit()
+    drying.sample(db, back + HOUR)
+    assert exposed(sid) == 1.0
+    # A spool not reset meanwhile gains the whole gap, as before.
+    assert exposed(other) == 10 * 24 + 1.0
+
+
+def test_the_loop_samples_at_once(client, monkeypatch):  # noqa: F811
+    import threading
+
+    monkeypatch.setattr(drying, "engine", session().get_bind())
+    stop = threading.Event()
+    stop.set()
+    drying.loop(stop)
+    assert session().get(m.DryingClock, 1) is not None
+
+
+def test_a_stale_edit_counts_from_the_newest_drying(client):  # noqa: F811
+    row = spool(client, product(client))
+    client.post(f"spools/{row['id']}/dryings", json={})
+    body = {k: row[k] for k in ("product_id", "initial", "remaining", "tare")}
+    opened = (TODAY - dt.timedelta(days=20)).isoformat()
+    edited = client.put(f"spools/{row['id']}", json=body | {"opened": opened})
+    assert edited.json()["dried"] == str(TODAY)
+    assert edited.json()["exposed_days"] < 1
+
+
+def test_a_corrected_opening_date_can_only_shorten_the_time(client):  # noqa: F811
+    early = (TODAY - dt.timedelta(days=60)).isoformat()
+    row = spool(client, product(client), opened=early)
+    assert row["exposed_days"] >= 60
+    body = {k: row[k] for k in ("product_id", "initial", "remaining", "tare")}
+    later = client.put(f"spools/{row['id']}", json=body | {"opened": str(TODAY)})
+    assert later.json()["exposed_days"] < 1
+    earlier = (TODAY - dt.timedelta(days=30)).isoformat()
+    again = client.put(f"spools/{row['id']}", json=body | {"opened": earlier})
+    assert again.json()["exposed_days"] < 1
+
+
+@pytest.mark.parametrize("level", [0.0, -1.0, 6.0])
+def test_invalid_ams_humidity_counts_as_humid(client, level):  # noqa: F811
+    sid = spool(client, product(client), opened=TODAY.isoformat())["id"]
+    db = session()
+    printer = m.Printer(
+        name="X1",
+        serial="S1",
+        host="x1.local",
+        model="X1C",
+        extruders=1,
+        status="online",
+        firmware="",
+    )
+    printer.set_code("unused-code")
+    db.add(printer)
+    db.flush()
+    unit = m.Ams(printer_id=printer.id, kind="AMS", unit_index=0, humidity=level)
+    db.add(unit)
+    db.flush()
+    slot = m.Slot(ams_id=unit.id, slot_index=0)
+    db.add(slot)
+    db.flush()
+    db.get(m.Spool, sid).slot_id = slot.id
+    db.commit()
+    assert [x for x, _ in drying.humid(db)] == [sid]
+
+
+def test_due_spools_carry_their_current_time_in_air(client):  # noqa: F811
+    client.put("drying-limits", json={"items": [{"material": "PLA", "days": 30}]})
+    sid = spool(client, product(client), opened=TODAY.isoformat())["id"]
+    exposed(sid, 30 * 24 + 1)  # 30.04 days: rounds to 30.0 but is due
+    row = client.get(f"spools/{sid}").json()
+    assert (row["exposed_days"], row["dry_due"]) == (30.0, True)
+    overview = client.get("overview").json()
+    assert overview["dry"] == [sid]
+    assert overview["exposure"] == [
+        {"id": sid, "exposed_days": 30.0, "dry_limit_days": 30, "dry_due": True}
+    ]

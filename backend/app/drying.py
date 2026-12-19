@@ -1,6 +1,6 @@
 """Drying log and the time spools spend in humid air.
 
-The notification loop samples where opened spools are (see `sample`) and adds
+A background loop samples where opened spools are (see `sample`) and adds
 the elapsed time to every spool that is not in a dry place. A drying resets
 that time. The "dry" warning compares it with a deadline per material.
 """
@@ -12,7 +12,7 @@ import threading
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException
-from pydantic import Field, StringConstraints, field_validator
+from pydantic import Field, StringConstraints
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
@@ -21,7 +21,7 @@ from . import reports
 from .auth import DB, Editor, Viewer
 from .db import engine
 from .printers import admin
-from .schemas import Input
+from .schemas import Input, PastDate
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Drying"])
@@ -41,6 +41,8 @@ DEFAULTS = {
 # Fallbacks while no Limits row exists yet; they match overview.Thresholds.
 DEFAULT_HUMIDITY = 4
 DEFAULT_DAYS = 30
+# Valid AMS humidity levels; anything else counts as unknown, so as humid.
+LEVELS = (1, 5)
 HOURS_PER_DAY = 24
 INACTIVE = ("archived", "empty")
 MAX_LIMITS = 100
@@ -75,12 +77,20 @@ def deadline_of(db: Session, spool: m.Spool) -> int:
     return deadline(product.material if product else "", table, fallback)
 
 
-def humid(db: Session) -> list[int]:
-    """Opened, active spools that are neither in a dry location nor a dry AMS."""
+def dry_level(level: float | None, limit: int) -> bool:
+    """Whether an AMS humidity level counts as dry storage."""
+    return level is not None and LEVELS[0] <= level <= LEVELS[1] and level < limit
+
+
+def humid(db: Session) -> list[tuple[int, dt.datetime | None]]:
+    """Opened, active spools in neither a dry location nor a dry AMS.
+
+    Returns (spool id, exposed_from) pairs.
+    """
     rules = db.get(m.Limits, 1)
     limit = rules.humidity if rules else DEFAULT_HUMIDITY
     rows = db.execute(
-        select(m.Spool.id, m.Location.dry, m.Ams.humidity)
+        select(m.Spool.id, m.Spool.exposed_from, m.Location.dry, m.Ams.humidity)
         .outerjoin(m.Location, m.Location.id == m.Spool.location_id)
         .outerjoin(m.Slot, m.Slot.id == m.Spool.slot_id)
         .outerjoin(m.Ams, m.Ams.id == m.Slot.ams_id)
@@ -91,7 +101,9 @@ def humid(db: Session) -> list[int]:
         )
     )
     return [
-        sid for sid, dry, level in rows if not dry and (level is None or level >= limit)
+        (sid, start)
+        for sid, start, dry, level in rows
+        if not dry and not dry_level(level, limit)
     ]
 
 
@@ -103,24 +115,36 @@ def sample(db: Session, now: dt.datetime | None = None) -> None:
         db.add(m.DryingClock(id=1, tick=now))
         db.commit()
         return
-    hours = (now - clock.tick).total_seconds() / 3600
+    # Kept apart: the update below also moves the tick of the loaded object.
+    last = clock.tick
+    hours = (now - last).total_seconds() / 3600
     # Move the tick only if no other process moved it since it was read, so
     # several application processes never count the same interval twice.
     moved = db.execute(
         update(m.DryingClock)
-        .where(m.DryingClock.id == 1, m.DryingClock.tick == clock.tick)
+        .where(m.DryingClock.id == 1, m.DryingClock.tick == last)
         .values(tick=now)
     )
     if moved.rowcount != 1:  # type: ignore[attr-defined]
         db.rollback()
         return
-    ids = humid(db) if hours > 0 else []
-    if ids:
+    spools = humid(db) if hours > 0 else []
+    whole = [sid for sid, start in spools if start is None or start <= last]
+    if whole:
         db.execute(
             update(m.Spool)
-            .where(m.Spool.id.in_(ids))
+            .where(m.Spool.id.in_(whole))
             .values(exposed_hours=m.Spool.exposed_hours + hours)
         )
+    # Spools reset since the last sample only gain the time since the reset.
+    for sid, start in spools:
+        if start is not None and start > last:
+            part = max(0.0, (now - start).total_seconds() / 3600)
+            db.execute(
+                update(m.Spool)
+                .where(m.Spool.id == sid)
+                .values(exposed_hours=m.Spool.exposed_hours + part)
+            )
     # A clock that moved backwards counts nothing but restarts from now.
     db.commit()
 
@@ -130,14 +154,19 @@ def interval() -> int:
 
 
 def loop(stop: threading.Event) -> None:
-    """Sample the time in air until stopped; errors only skip one pass."""
-    while not stop.wait(interval()):
+    """Sample the time in air until stopped; errors only skip one pass.
+
+    The first pass runs at once, so downtime is counted right after a start.
+    """
+    while True:
         try:
             # The shared write lock keeps SQLite from refusing concurrent writes.
             with reports.lock, Session(engine) as db:
                 sample(db)
         except Exception:  # noqa: BLE001 - keep the loop alive
             logger.warning("Sampling the time in air failed")
+        if stop.wait(interval()):
+            return
 
 
 def since(spool: m.Spool, now: dt.datetime | None = None) -> float:
@@ -147,6 +176,12 @@ def since(spool: m.Spool, now: dt.datetime | None = None) -> float:
         return 0.0
     elapsed = (now or m.utcnow()) - dt.datetime.combine(start, dt.datetime.min.time())
     return max(0.0, elapsed.total_seconds() / 3600)
+
+
+def restart(spool: m.Spool, hours: float, now: dt.datetime | None = None) -> None:
+    """Set the time in air by hand; later samples only count from now on."""
+    spool.exposed_hours = hours
+    spool.exposed_from = now or m.utcnow()
 
 
 def newest(db: Session, spool_id: int) -> dt.date | None:
@@ -162,7 +197,7 @@ def record(
     db.add(row)
     if latest is None or row.date >= latest:
         spool.dried = row.date
-        spool.exposed_hours = 0.0
+        restart(spool, 0.0)
     if event:
         db.add(
             m.Event(
@@ -191,19 +226,24 @@ def edited(db: Session, spool: m.Spool, before: dict, user_id: int | None) -> No
     `before` holds "opened" and "dried" as they were, empty for a new spool.
     A newer "dried" date counts as a drying without details. Both a drying
     and a spool opened now start with the time since max(opened, dried),
-    as the form only knows days.
+    as the form only knows days. A corrected opening date can only shorten
+    the time in air: time already spent in dry storage cannot be told apart.
     """
     old = before.get("dried")
     newer = spool.dried is not None and (old is None or spool.dried > old)
     if newer:
         record(db, spool, user_id, {"date": spool.dried, "dryer": ""}, event=False)
-    if newer or (spool.opened and before.get("opened") is None):
-        spool.exposed_hours = since(spool)
     # A stale form (or a queued offline edit) must not move "dried" behind the
-    # newest recorded drying, which it mirrors.
+    # newest recorded drying, which it mirrors. Settle it before counting.
     latest = newest(db, spool.id)
     if latest and (spool.dried is None or spool.dried < latest):
         spool.dried = latest
+    if not spool.opened:
+        return
+    if newer or before.get("opened") is None:
+        restart(spool, since(spool))
+    elif spool.opened != before["opened"]:
+        restart(spool, min(spool.exposed_hours, since(spool)))
 
 
 def backfill(db: Session, now: dt.datetime | None = None) -> None:
@@ -219,7 +259,7 @@ def backfill(db: Session, now: dt.datetime | None = None) -> None:
     for spool in db.scalars(select(m.Spool)):
         if spool.dried and spool.id not in known:
             db.add(m.Drying(spool_id=spool.id, date=spool.dried, dryer=""))
-        spool.exposed_hours = since(spool, now)
+        restart(spool, since(spool, now), now)
 
 
 def view(db: Session, spool: m.Spool) -> dict:
@@ -227,27 +267,18 @@ def view(db: Session, spool: m.Spool) -> dict:
     return {
         "exposed_days": round(spool.exposed_hours / HOURS_PER_DAY, 1),
         "dry_limit_days": days or None,
+        # Computed here, so the page agrees with the warning despite rounding.
+        "dry_due": bool(
+            spool.opened and days and spool.exposed_hours > days * HOURS_PER_DAY
+        ),
     }
 
 
-def due(db: Session, spool: m.Spool) -> bool:
-    days = deadline_of(db, spool)
-    return bool(spool.opened and days and spool.exposed_hours > days * HOURS_PER_DAY)
-
-
 class DryingIn(Input):
-    date: dt.date | None = None
+    date: PastDate | None = None
     hours: float | None = Field(default=None, gt=0, le=72)
     temp: int | None = Field(default=None, ge=30, le=120)
     dryer: Dryer = ""
-
-    @field_validator("date")
-    @classmethod
-    def past(cls, value: dt.date | None) -> dt.date | None:
-        # One day of slack: browsers east of the server are already a day ahead.
-        if value and value > dt.date.today() + dt.timedelta(days=1):
-            raise ValueError("future")
-        return value
 
 
 class LimitIn(Input):
@@ -290,11 +321,12 @@ def dry(sid: int, body: DryingIn, user: Editor, db: DB):
     return row
 
 
-@router.delete("/dryings/{did}", status_code=204)
-def remove(did: int, user: Editor, db: DB):
+@router.delete("/spools/{sid}/dryings/{did}", status_code=204)
+def remove(sid: int, did: int, user: Editor, db: DB):
     with reports.lock:
         row = db.get(m.Drying, did)
-        if row is None:
+        # The spool in the path guards against a page showing another spool.
+        if row is None or row.spool_id != sid:
             raise HTTPException(404)
         spool = spool_or_404(db, row.spool_id)
         db.delete(row)

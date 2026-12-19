@@ -1,7 +1,14 @@
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 Name = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)
@@ -11,6 +18,19 @@ Color = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 Barcode = Annotated[
     str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{8,14}$")
 ]
+
+
+def not_future(value: date) -> date:
+    """Refuse dates after tomorrow.
+
+    One day of slack: browsers east of the server are already a day ahead.
+    """
+    if value > date.today() + timedelta(days=1):
+        raise ValueError("future")
+    return value
+
+
+PastDate = Annotated[date, AfterValidator(not_future)]
 
 
 def gtin(code: str) -> str:
@@ -102,7 +122,12 @@ class Spool(Input):
     notes: str = ""
 
 
-class SpoolEdit(Spool):
+class SpoolIn(Spool):
+    # Checked on input only: stored data is shown and exported as it is.
+    dried: PastDate | None = None
+
+
+class SpoolEdit(SpoolIn):
     # The remaining weight the form was loaded with. Saved unchanged, the stored
     # value is kept, so usage booked meanwhile (external printers, AMS) is not
     # undone by a form that only changed other fields.
@@ -133,12 +158,13 @@ class SpoolOut(Spool):
     slot_id: int | None
     exposed_days: float
     dry_limit_days: int | None
+    dry_due: bool
 
 
 class MobileEdit(Input):
     operation: str = Field(pattern="^[a-f0-9-]{36}$")
     spool_id: int | None = Field(default=None, gt=0)
-    spool: Spool
+    spool: SpoolIn
 
 
 class Receipt(Input):

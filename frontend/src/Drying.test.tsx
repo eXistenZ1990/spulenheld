@@ -74,15 +74,17 @@ it("describes the time in air and when drying is due", () => {
     "12,5 Tage an der Luft (keine Frist)",
   );
   expect(exposureText({ ...spool, opened: null })).toMatch(/^Verschlossen/);
+  // The server decides, also where rounding shows "30 / 30".
   expect(isDue(spool)).toBe(false);
-  expect(isDue({ ...spool, exposed_days: 31 })).toBe(true);
-  expect(isDue({ ...spool, exposed_days: 31, dry_limit_days: null })).toBe(
-    false,
-  );
+  expect(isDue({ ...spool, exposed_days: 30, dry_due: true })).toBe(true);
 });
 
 it("records a drying with the catalog values prefilled", async () => {
-  const calls = serve({ "spools/7/dryings": [], dryers: ["Box A"] });
+  const calls = serve({
+    "spools/7": spool,
+    "spools/7/dryings": [],
+    dryers: ["Box A"],
+  });
   show(<DryingPanel data={data} spool={spool} write />);
   expect(screen.getByText("12,5 / 30 Tage an der Luft")).toBeTruthy();
   await screen.findByText("Noch keine Trockengänge erfasst.");
@@ -106,25 +108,29 @@ it("records a drying with the catalog values prefilled", async () => {
 it("lists dryings and lets editors delete one", async () => {
   vi.stubGlobal("confirm", () => true);
   const calls = serve({
+    "spools/7": spool,
     "spools/7/dryings": [
       { id: 3, date: "2026-02-01", hours: 4, temp: 65, dryer: "Box A" },
+      { id: 4, date: "2026-01-20", hours: 2.5, temp: null, dryer: "" },
       { id: 2, date: "2026-01-15", hours: null, temp: null, dryer: "" },
     ],
   });
   show(<DryingPanel data={data} spool={spool} write />);
-  await screen.findByText("2026-02-01 · 4 h · 65 °C · Box A");
-  expect(screen.getByText("2026-01-15")).toBeTruthy();
-  fireEvent.click(screen.getByLabelText("Löschen 2026-02-01"));
+  await screen.findByText("1.2.2026 · 4 h · 65 °C · Box A");
+  expect(screen.getByText("15.1.2026")).toBeTruthy();
+  // Decimals follow the UI language.
+  expect(screen.getByText("20.1.2026 · 2,5 h")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Löschen 1.2.2026"));
   await waitFor(() =>
     expect(calls.some((c) => c.method === "DELETE")).toBe(true),
   );
   expect(calls.find((c) => c.method === "DELETE")!.url).toBe(
-    "/api/v1/dryings/3",
+    "/api/v1/spools/7/dryings/3",
   );
 });
 
 it("hides drying controls from readers", async () => {
-  serve({ "spools/7/dryings": [] });
+  serve({ "spools/7": spool, "spools/7/dryings": [] });
   show(<DryingPanel data={data} spool={spool} write={false} />);
   await screen.findByText("Noch keine Trockengänge erfasst.");
   expect(screen.queryByText("Getrocknet …")).toBeNull();
@@ -173,4 +179,32 @@ it("saves the dry flag of a location as a boolean", async () => {
   fireEvent.click(screen.getByText("Speichern"));
   await waitFor(() => expect(calls.length).toBe(1));
   expect(calls[0].body).toMatchObject({ name: "Box", dry: true });
+});
+
+it("shows the current time in air from a fresh request", async () => {
+  serve({
+    "spools/7": { ...spool, exposed_days: 31, dry_due: true },
+    "spools/7/dryings": [],
+  });
+  show(<DryingPanel data={data} spool={spool} write={false} />);
+  expect(await screen.findByText("31 / 30 Tage an der Luft")).toBeTruthy();
+  expect(screen.getByText("· Trocknung fällig")).toBeTruthy();
+});
+
+it("keeps the deadline table locked until it is loaded", async () => {
+  let answer: (value: Response) => void = () => {};
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))),
+  );
+  show(<DryingLimits />);
+  fireEvent.click(screen.getByText("Trocknungsfristen je Material"));
+  const add = screen.getByText("Material hinzufügen").closest("button")!;
+  expect(add.matches(":disabled")).toBe(true);
+  answer(
+    new Response(JSON.stringify([{ material: "PLA", days: 60 }]), {
+      headers: { "Content-Type": "application/json" },
+    }),
+  );
+  await waitFor(() => expect(add.matches(":disabled")).toBe(false));
 });

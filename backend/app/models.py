@@ -278,6 +278,10 @@ class Spool(Entity):
     notes: M[str]
     # Hours in humid air since opening or the last drying (see drying.py).
     exposed_hours: M[float] = col(default=0.0, server_default="0")
+    # When exposed_hours was last set by hand (drying, opening, import). Samples
+    # never add time from before it, so a reset cannot regain a gap the
+    # sampler has not counted yet, such as downtime.
+    exposed_from: M[datetime | None]
 
 
 class Event(Entity):
@@ -333,6 +337,8 @@ class Drying(Entity):
     """One drying of a spool. Spool.dried mirrors the newest date."""
 
     __tablename__ = "dryings"
+    # Ids are never reused, so a stale page cannot delete another drying.
+    __table_args__ = ({"sqlite_autoincrement": True},)
     spool_id: M[int] = col(ForeignKey("spools.id", ondelete="CASCADE"), index=True)
     user_id: M[int | None] = col(ForeignKey("users.id", ondelete="SET NULL"))
     date: M[date]

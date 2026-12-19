@@ -182,14 +182,15 @@ def register(model, schema, output):
                 changes.append("moved")
             if row.remaining != body.remaining:
                 changes.append("weighed")
-            if row.dried != body.dried:
-                changes.append("dried")
         for key, value in values.items():
             setattr(row, key, value)
         db.add(row)
         db.flush()
         if isinstance(row, m.Spool):
             drying.edited(db, row, before, user.id)
+            # Only a "dried" date that survived the drying rules is an event.
+            if not new and row.dried != before["dried"]:
+                changes.append("dried")
             for kind in changes or ["created" if new else "updated"]:
                 record(db, row, user, kind, operation)
         db.commit()

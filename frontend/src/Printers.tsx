@@ -103,6 +103,9 @@ export function useLive(enabled: boolean) {
         client.invalidateQueries({ queryKey: ["overview"] });
         client.invalidateQueries({ queryKey: ["events"] });
         client.invalidateQueries({ queryKey: ["jobs"] });
+        // Another user may have recorded a drying or changed deadlines.
+        for (const key of ["spool", "dryings", "dryers", "drying-limits"])
+          client.invalidateQueries({ queryKey: [key] });
       };
       socket.onclose = (e) => {
         if (!done) {

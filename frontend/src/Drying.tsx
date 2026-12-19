@@ -19,20 +19,15 @@ export const today = () => new Date().toLocaleDateString("sv-SE");
 /** "12 / 30 days in air", or why nothing is counted. */
 export function exposureText(spool: Row): string {
   if (!spool.opened) return t("sealed");
-  const days = Number(spool.exposed_days ?? 0).toLocaleString(
-    localStorage.lang || "de",
-  );
+  const days = Number(spool.exposed_days ?? 0).toLocaleString(lang());
   return spool.dry_limit_days
     ? `${days} / ${spool.dry_limit_days} ${t("inAir")}`
     : `${days} ${t("inAir")} (${t("noDeadline")})`;
 }
 
+/** The server decides, so the page agrees with the warning despite rounding. */
 export function isDue(spool: Row): boolean {
-  return (
-    !!spool.opened &&
-    !!spool.dry_limit_days &&
-    Number(spool.exposed_days) > Number(spool.dry_limit_days)
-  );
+  return spool.dry_due === true;
 }
 
 function Exposure({ spool }: { spool: Row }) {
@@ -53,10 +48,16 @@ function Exposure({ spool }: { spool: Row }) {
   );
 }
 
+const lang = () => localStorage.lang || "de";
+/** A calendar date (YYYY-MM-DD) in the UI language, without time zone shifts. */
+export const day = (value: string) =>
+  new Date(value + "T00:00:00Z").toLocaleDateString(lang(), {
+    timeZone: "UTC",
+  });
 const describe = (d: Drying) =>
   [
-    d.date,
-    d.hours != null && d.hours + " h",
+    day(d.date),
+    d.hours != null && d.hours.toLocaleString(lang()) + " h",
     d.temp != null && d.temp + " °C",
     d.dryer,
   ]
@@ -77,8 +78,8 @@ function DryingForm({ spool, product }: { spool: number; product?: Row }) {
       api("spools/" + spool + "/dryings", "POST", body),
     onSuccess: () =>
       Promise.all(
-        ["inventory", "overview", "events", "dryings", "dryers"].map((key) =>
-          client.invalidateQueries({ queryKey: [key] }),
+        ["inventory", "overview", "events", "dryings", "dryers", "spool"].map(
+          (key) => client.invalidateQueries({ queryKey: [key] }),
         ),
       ),
   });
@@ -154,15 +155,23 @@ export function DryingPanel({
 }) {
   const client = useQueryClient();
   const id = Number(spool.id);
+  // The time in air grows every minute; the inventory the page holds does not.
+  const fresh = useQuery<Row>({
+    queryKey: ["spool", id],
+    queryFn: () => api("spools/" + id),
+    refetchInterval: 60000,
+  });
+  const current = fresh.data ?? spool;
   const history = useQuery<Drying[]>({
     queryKey: ["dryings", id],
     queryFn: () => api("spools/" + id + "/dryings"),
   });
   const remove = useMutation({
-    mutationFn: (did: number) => api("dryings/" + did, "DELETE"),
+    mutationFn: (did: number) =>
+      api("spools/" + id + "/dryings/" + did, "DELETE"),
     onSuccess: () =>
       Promise.all(
-        ["inventory", "overview", "dryings"].map((key) =>
+        ["inventory", "overview", "dryings", "spool"].map((key) =>
           client.invalidateQueries({ queryKey: [key] }),
         ),
       ),
@@ -170,7 +179,7 @@ export function DryingPanel({
   return (
     <section>
       <h2>{t("dryings")}</h2>
-      <Exposure spool={spool} />
+      <Exposure spool={current} />
       {write && (
         <DryingForm
           spool={id}
@@ -186,7 +195,7 @@ export function DryingPanel({
             {write && (
               <Button
                 variant="ghost"
-                aria-label={t("remove") + " " + d.date}
+                aria-label={t("remove") + " " + day(d.date)}
                 disabled={remove.isPending}
                 onClick={() => confirm(t("confirm")) && remove.mutate(d.id)}
               >
@@ -234,55 +243,63 @@ export function DryingLimits() {
         }}
       >
         <p>{t("dryingLimitsHint")}</p>
-        {shown.map((row, index) => (
-          <div className="flex gap-2 items-end" key={index}>
-            <label>
-              {t("material")}
-              <input
-                required
-                maxLength={40}
-                value={row.material}
-                onChange={(e) => edit(index, { material: e.target.value })}
-              />
-            </label>
-            <label>
-              {t("dryingDays")}
-              <input
-                type="number"
-                required
-                min={0}
-                max={3650}
-                value={row.days}
-                onChange={(e) => edit(index, { days: Number(e.target.value) })}
-              />
-            </label>
+        {stored.isPending && <p>{t("loading")}</p>}
+        {stored.error && <p role="alert">{t("failed")}</p>}
+        <fieldset disabled={!stored.data} className="contents">
+          {shown.map((row, index) => (
+            <div className="flex gap-2 items-end" key={index}>
+              <label>
+                {t("material")}
+                <input
+                  required
+                  maxLength={40}
+                  value={row.material}
+                  onChange={(e) => edit(index, { material: e.target.value })}
+                />
+              </label>
+              <label>
+                {t("dryingDays")}
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  max={3650}
+                  value={row.days}
+                  onChange={(e) =>
+                    edit(index, { days: Number(e.target.value) })
+                  }
+                />
+              </label>
+              <Button
+                type="button"
+                variant="ghost"
+                aria-label={t("removeMaterial") + " " + row.material}
+                onClick={() => {
+                  save.reset();
+                  setRows(shown.filter((_, i) => i !== index));
+                }}
+              >
+                <Trash2 size={16} />
+              </Button>
+            </div>
+          ))}
+          <div className="flex gap-2 flex-wrap">
             <Button
               type="button"
-              variant="ghost"
-              aria-label={t("removeMaterial") + " " + row.material}
+              variant="secondary"
               onClick={() => {
                 save.reset();
-                setRows(shown.filter((_, i) => i !== index));
+                setRows([...shown, { material: "", days: 30 }]);
               }}
             >
-              <Trash2 size={16} />
+              <Plus size={16} />
+              {t("addMaterial")}
+            </Button>
+            <Button disabled={!stored.data || save.isPending}>
+              {t("save")}
             </Button>
           </div>
-        ))}
-        <div className="flex gap-2 flex-wrap">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => {
-              save.reset();
-              setRows([...shown, { material: "", days: 30 }]);
-            }}
-          >
-            <Plus size={16} />
-            {t("addMaterial")}
-          </Button>
-          <Button disabled={!stored.data || save.isPending}>{t("save")}</Button>
-        </div>
+        </fieldset>
         {save.isSuccess && <p>{t("saved")}</p>}
         {save.error && <p role="alert">{save.error.message}</p>}
       </form>

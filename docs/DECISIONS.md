@@ -148,6 +148,10 @@
 - `spools.dried` stays as a mirror of the newest drying, and the form's date field creates a drying, so the Android app needs no change.
 - Existing spools start with the days since max(opened, dried), so the first new warning matches the old rule.
 - The sampling clock is not backed up: after a restore the counting restarts instead of crediting the time since the backup.
+- After a Codex review: a value set by hand remembers when (`exposed_from`), so a sample never adds time from before it. Without it a drying right after downtime regained the whole downtime. The loop also samples once at start.
+- A corrected opening date can only shorten the time in air. Lengthening it would count time the spool may have spent in dry storage, which Spulenheld cannot tell apart.
+- An AMS humidity outside 1–5 counts as unknown, so as humid. The deadline flag is computed on the server, so rounding cannot hide a due spool.
+- Drying ids are never reused, and deleting a drying names its spool, so a stale page cannot delete the drying of another spool.
 
 ## First startup and demo readiness
 

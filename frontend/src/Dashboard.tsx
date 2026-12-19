@@ -46,6 +46,7 @@ type Overview = {
   materials: Record<string, number>;
   low: number[];
   dry: number[];
+  exposure?: { id: number; exposed_days: number; dry_limit_days: number }[];
   shopping: { id: number; stock: number; need: number }[];
   short?: ShortJob[];
   events: Entry[];
@@ -329,7 +330,12 @@ export function Dashboard({
                       {r.number} · {t(key)}
                     </span>
                     <b>
-                      {key === "low" ? r.remaining + " g" : exposureText(r)}
+                      {key === "low"
+                        ? r.remaining + " g"
+                        : exposureText({
+                            ...r,
+                            ...o.exposure?.find((x) => x.id === id),
+                          })}
                     </b>
                   </Link>
                 )

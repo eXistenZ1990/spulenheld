@@ -200,7 +200,8 @@ def load(db, data, user):
                 for key, source in refs.items():
                     if row.get(key) is not None:
                         row[key] = ids[source][int(row[key])]
-                attrs = schema.model_validate(row).model_dump()
+                check = s.SpoolIn if kind == "spools" else schema
+                attrs = check.model_validate(row).model_dump()
                 if kind == "products":
                     attrs["barcodes"] = [
                         c for c in attrs["barcodes"] if s.gtin(c) not in taken
