@@ -64,6 +64,13 @@ class LogicTest {
     }
 
     @Test
+    fun `only a new spool fills up to a changed initial weight`() {
+        assertEquals("750", remainingAfterInitial(isNew = true, initial = "1000", remaining = "1000", next = "750"))
+        assertEquals("400", remainingAfterInitial(isNew = true, initial = "1000", remaining = "400", next = "750"))
+        assertEquals("1000", remainingAfterInitial(isNew = false, initial = "1000", remaining = "1000", next = "250"))
+    }
+
+    @Test
     fun `net weight subtracts tare and rejects invalid input`() {
         assertEquals(750.5, net("1000,5", "250")!!, 0.0001)
         assertNull(net("200", "250"))

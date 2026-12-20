@@ -130,8 +130,11 @@ export function Editor({
         lookup(data, "brands", product?.brand_id ?? null)?.tare ?? 0;
       update.price = product?.price ?? null;
     }
+    // A new spool is full, so its remaining weight follows the initial one.
+    // An existing spool keeps its measured weight.
     if (
       key === "initial" &&
+      !edit &&
       Number(v.remaining) === Number(v.initial) &&
       !gross
     )

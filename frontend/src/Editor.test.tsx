@@ -3,6 +3,7 @@ import { render, fireEvent, screen, cleanup } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClientProvider, QueryClient } from "@tanstack/react-query";
 import { Editor } from "./Editor";
+import type { Row } from "./data";
 it("subtracts the selected brand tare and rejects a negative result", () => {
   render(
     <MemoryRouter>
@@ -186,4 +187,48 @@ it("tells the server which weight a spool edit was loaded with", async () => {
   await vi.waitFor(() => expect(sent).toHaveLength(2));
   expect(sent[1].remaining).toBe(420);
   expect(sent[1]).not.toHaveProperty("loaded_remaining");
+});
+
+function spoolForm(row?: Row) {
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <Editor
+          data={{
+            products: [{ id: 1, brand_id: 1, name: "PLA" }],
+            brands: [{ id: 1, tare: 80 }],
+            locations: [],
+            spools: [],
+          }}
+          row={row}
+          copy={false}
+          k="spools"
+        />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+  return {
+    initial: screen.getByLabelText(/Nettogewicht neu/) as HTMLInputElement,
+    remaining: screen.getByLabelText(/Restgewicht/) as HTMLInputElement,
+  };
+}
+
+it("keeps the remaining weight when a full spool's initial weight is edited", () => {
+  const { initial, remaining } = spoolForm({
+    id: 2,
+    product_id: 1,
+    initial: 1000,
+    remaining: 1000,
+    tare: 80,
+    status: "new",
+  });
+  fireEvent.change(initial, { target: { value: "250" } });
+  expect(initial.value).toBe("250");
+  expect(remaining.value).toBe("1000");
+});
+
+it("fills a new spool up to its initial weight", () => {
+  const { initial, remaining } = spoolForm();
+  fireEvent.change(initial, { target: { value: "750" } });
+  expect(remaining.value).toBe("750");
 });

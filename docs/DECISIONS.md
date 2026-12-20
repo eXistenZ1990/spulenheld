@@ -172,6 +172,8 @@ Use orange on graphite for the spool mark and primary actions. Web and Android u
 
 Default spools and products to cards. Keep list mode for large collections and combine material filtering with text search. Show numeric weights and percentages alongside the color gauges. The spool drawing empties with the remaining weight: the winding radius follows the filament volume (square root of the ring area) down to the bare core, so half a spool still looks more than half wound, as a real one does. The flange windows show filament only while the winding reaches them. Products and AMS slots without a measured level are drawn full. Prefer printer-reported color and material, falling back to product data for manually assigned slots. Only unassigned slots without a report appear vacant.
 
+Only a new or copied spool fills its remaining weight up to a changed initial weight. Editing an existing spool keeps the measured remaining weight even when both were equal; otherwise correcting the initial weight of a full spool silently logged a weighing and showed it as full (web and Android).
+
 ## Android design
 
 Follow the system light or dark setting with a fixed graphite and orange palette so wallpaper colors do not change the visual identity. Use native Compose controls and Canvas for the inventory and AMS. Keep status and weight readable as text alongside color. Use the same authenticated catalog covers as the web UI. The bundled printer illustration is the fallback for absent, unavailable or invalid images. Prefer explicit catalog selection, device code and full model name over short names. Only accept a short name if it identifies one catalog entry.

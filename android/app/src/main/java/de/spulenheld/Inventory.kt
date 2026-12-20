@@ -57,6 +57,10 @@ fun net(gross: String, tare: String): Double? {
     val value = gross.decimal() ?: return null
     return (value - (tare.decimal() ?: return null)).takeIf { it >= 0 }
 }
+
+/** A new spool is full, so its remaining weight follows the initial one; an existing spool keeps its measured weight. */
+fun remainingAfterInitial(isNew: Boolean, initial: String, remaining: String, next: String) = if (isNew && initial == remaining) next else remaining
+
 fun stateName(value: String) = when (value) {
     "new" -> tr("Neu", "New")
     "active" -> tr("In Benutzung", "Active")
@@ -246,7 +250,7 @@ fun Form(vm: StockViewModel) {
     Section {
         Text(tr("Gewicht", "Weight"), style = MaterialTheme.typography.titleMedium)
         Field(tr("Anfangsgewicht (g)", "Initial weight (g)"), initial) {
-            if (initial == remaining) remaining = it
+            remaining = remainingAfterInitial(original == null, initial, remaining, it)
             initial = it
         }
         Field(tr("Leergewicht (g)", "Tare (g)"), tare) { tare = it }
