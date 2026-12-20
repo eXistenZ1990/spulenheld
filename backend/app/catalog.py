@@ -6,13 +6,15 @@ normal spool API.
 """
 
 import urllib.parse
-from typing import Annotated
+from collections import Counter
+from typing import Annotated, NamedTuple
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from . import cataloglines as cl
 from . import catalogsync as cs
 from . import models as m
 from . import reports
@@ -21,6 +23,8 @@ from .auth import DB, Editor, Viewer
 from .printers import admin
 
 router = APIRouter(tags=["Catalog"])
+# A product line may list a few hundred spools (colors, sizes, refills).
+MAX_LIMIT = 500
 
 
 class Choice(s.Input):
@@ -74,19 +78,88 @@ def summary(e: m.CatalogEntry) -> dict:
     }
 
 
+class Named(NamedTuple):
+    id: int
+    material: str
+    part: cl.Split
+
+
+def split_names(db: Session, manufacturer: str) -> list[Named]:
+    """Product line and color of every entry of one manufacturer.
+
+    Lines depend on all names of the manufacturer, so all are split; only the
+    columns the split needs are read.
+    """
+    query = select(
+        m.CatalogEntry.id,
+        m.CatalogEntry.name,
+        m.CatalogEntry.material,
+        m.CatalogEntry.finish,
+    ).filter_by(manufacturer=manufacturer)
+    rows = db.execute(query).all()
+    parts = cl.split([cl.Item(name, mat, finish) for _, name, mat, finish in rows])
+    return [Named(row[0], row[2], part) for row, part in zip(rows, parts, strict=True)]
+
+
+@router.get("/catalog/lines")
+def lines(
+    db: DB,
+    user: Viewer,
+    manufacturer: Annotated[str, Query(min_length=1, max_length=150)],
+):
+    """Product lines of one manufacturer, such as "PLA Basic" or "PETG HF"."""
+    if not cs.urls():
+        return []
+    counts = Counter((n.material, n.part.line) for n in split_names(db, manufacturer))
+    order = sorted(counts, key=lambda k: (k[1].casefold(), k[0].casefold()))
+    return [{"material": a, "line": b, "count": counts[a, b]} for a, b in order]
+
+
+def colors(db: Session, manufacturer: str, material: str, line: str, limit: int):
+    """Entries of one product line, ordered by color, diameter and weight."""
+    parts = {
+        n.id: n.part
+        for n in split_names(db, manufacturer)
+        if n.part.line == line and (not material or n.material == material)
+    }
+    query = select(m.CatalogEntry).where(m.CatalogEntry.id.in_(list(parts)))
+    picked = [
+        {**summary(e), "line": line, "color": parts[e.id].color}
+        for e in db.scalars(query)
+    ]
+    picked.sort(
+        key=lambda x: (
+            (x["color"] or x["name"]).casefold(),
+            x["diameter"],
+            x["weight"],
+            x["ref"],
+        )
+    )
+    return picked[:limit]
+
+
 @router.get("/catalog")
 def search(
     db: DB,
     user: Viewer,
     q: Annotated[str, Query(max_length=100)] = "",
     manufacturer: Annotated[str, Query(max_length=150)] = "",
-    limit: Annotated[int, Query(ge=1, le=100)] = 40,
+    material: Annotated[str, Query(max_length=150)] = "",
+    line: Annotated[str, Query(max_length=300)] = "",
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 40,
 ):
+    """Search the mirror, or list the colors of one product line."""
     if not cs.urls():
         return []
+    if line and not manufacturer:
+        raise HTTPException(422, "line needs a manufacturer")
+    if line:
+        return colors(db, manufacturer, material, line, limit)
     query = select(m.CatalogEntry)
     if manufacturer:
         query = query.filter_by(manufacturer=manufacturer)
+    if material:
+        query = query.filter_by(material=material)
     for token in q.lower().split()[:8]:
         query = query.where(m.CatalogEntry.search.contains(token, autoescape=True))
     order = (

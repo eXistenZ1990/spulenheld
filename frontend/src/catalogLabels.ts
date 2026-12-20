@@ -6,6 +6,11 @@ export const catalogLabels = {
     "Nicht dabei? Filament manuell anlegen|Not listed? Add a filament manually",
   catalogMaker: "Hersteller|Manufacturer",
   catalogAllMakers: "Alle Hersteller|All manufacturers",
+  catalogSteps:
+    "Hersteller, Filamentart und Farbe wählen – oder direkt suchen.|Choose manufacturer, filament type and color – or search directly.",
+  catalogLine: "Filamentart|Filament type",
+  catalogChooseLine: "Filamentart wählen|Choose a filament type",
+  catalogColors: "Farben|Colors",
   catalogSearch: "Filament suchen|Search filaments",
   catalogHint: "z. B. PLA Matte Schwarz|e.g. PLA Matte Black",
   catalogResults: "Treffer im Katalog|Catalog matches",

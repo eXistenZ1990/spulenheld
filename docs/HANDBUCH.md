@@ -32,7 +32,7 @@ Die Detailseite zeigt Füllstand, Position, Restlänge und den Gewichtsverlauf m
 
 ![Spule bearbeiten](handbuch/spool-edit.png)
 
-Beim Anlegen einer Spule steht oben der **Filament-Katalog**. Hersteller wählen oder ein paar Wörter suchen, etwa „PLA Matte Schwarz“, und den Treffer anklicken. Spulenheld legt Marke und Filament an, falls sie noch fehlen, und füllt Filament, Nettogewicht und Leergewicht im Formular aus. Danach nur noch Lagerort und Kaufdaten ergänzen und speichern. Ist ein Filament nicht im Katalog, führt **Filament manuell anlegen** zum bisherigen Formular. Der Katalog wird täglich aus der Open Filament Database und SpoolmanDB aktualisiert.
+Beim Anlegen einer Spule steht oben der **Filament-Katalog**. Erst den Hersteller wählen, dann die Filamentart (etwa „PLA Basic“ oder „PETG HF“) und zuletzt die Farbe anklicken. Wer den Namen schon kennt, kann stattdessen ein paar Wörter suchen, etwa „PLA Matte Schwarz“, und den Treffer anklicken. Spulenheld legt Marke und Filament an, falls sie noch fehlen, und füllt Filament, Nettogewicht und Leergewicht im Formular aus. Danach nur noch Lagerort und Kaufdaten ergänzen und speichern. Ist ein Filament nicht im Katalog, führt **Filament manuell anlegen** zum bisherigen Formular. Der Katalog wird täglich aus der Open Filament Database und SpoolmanDB aktualisiert.
 
 Zum Wiegen die Spule mit Leerspule auf die Waage legen und das **Bruttogewicht** eintragen. Spulenheld zieht das Leergewicht ab und speichert das Restgewicht. Den Lagerort wählt man im Formular oder durch Scannen des Lagerort-Etiketts in der App.
 

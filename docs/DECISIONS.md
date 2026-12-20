@@ -153,6 +153,12 @@
 - An AMS humidity outside 1–5 counts as unknown, so as humid. The deadline flag is computed on the server, so rounding cannot hide a due spool.
 - Drying ids are never reused, and deleting a drying names its spool, so a stale page cannot delete the drying of another spool.
 
+## Filament catalog picker (2026-12-20)
+
+- Pick catalog filaments by manufacturer, then filament type ("PLA Basic", "PETG HF"), then a color tile; the free search stays as a shortcut and wins while it holds two or more characters.
+- Neither feed has a product-line field, so the line is derived from the names with a heuristic (see ARCHITECTURE.md). It runs per request instead of being stored: it only reorganizes the picker, improvements take effect without a resync or migration, and a manufacturer has few enough entries. Odd upstream names can still yield odd lines ("PETG Translucent Translucent"); the free search covers them.
+- Reading Open Filament Database's native filament/variant structure would give exact lines but only for one source and with a second download format; not worth it yet.
+
 ## First startup and demo readiness
 
 - The catalog picker waits for the initial import so a query against an empty mirror cannot leave a cached empty result after the import.

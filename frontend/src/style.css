@@ -581,14 +581,16 @@ main a:hover .summary {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.catalog-results {
+.catalog-results,
+.catalog-colors {
   display: grid;
   gap: 6px;
   max-height: 360px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.catalog-results button {
+.catalog-results button,
+.catalog-colors button {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -604,18 +606,32 @@ main a:hover .summary {
     border-color 150ms ease;
 }
 .catalog-results button:hover,
-.catalog-results button:focus-visible {
+.catalog-results button:focus-visible,
+.catalog-colors button:hover,
+.catalog-colors button:focus-visible {
   background: var(--soft);
   border-color: var(--accent);
 }
-.catalog-results button:disabled {
+.catalog-results button:disabled,
+.catalog-colors button:disabled {
   opacity: 0.6;
 }
-.catalog-results small {
+.catalog-results small,
+.catalog-colors small {
   display: block;
   margin-top: 2px;
   color: var(--muted);
   font-size: 0.85rem;
+}
+.catalog-colors {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  max-height: 420px;
+}
+.catalog-colors button {
+  height: 100%;
+}
+.catalog-steps {
+  color: var(--muted);
 }
 .catalog-swatch {
   flex: none;

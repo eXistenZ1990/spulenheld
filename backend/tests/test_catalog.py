@@ -177,6 +177,45 @@ def test_sync_search_and_use(client, sources):
     assert response.json()["detail"] == "catalog_stale"
 
 
+def test_lines_and_colors_of_one_manufacturer(client, sources):
+    sources[OFD] += [
+        spool(id="ofd_7", name="PLA Basic Black", color_hex="000000"),
+        spool(id="ofd_8", name="PLA Basic Black", color_hex="000000", weight=250.0),
+        spool(id="ofd_9", name="PLA Matte Black", color_hex="111111", finish="matte"),
+    ]
+    client.post("catalog/sync")
+
+    lines = client.get("catalog/lines", params={"manufacturer": "Bambu Lab"}).json()
+    assert lines == [
+        {"material": "PETG", "line": "PETG HF", "count": 1},
+        {"material": "PLA", "line": "PLA Basic", "count": 3},
+        {"material": "PLA", "line": "PLA Matte", "count": 1},
+    ]
+    acme = client.get("catalog/lines", params={"manufacturer": "Acme"}).json()
+    assert acme == [{"material": "PLA", "line": "PLA", "count": 1}]
+    assert client.get("catalog/lines", params={"manufacturer": "Nobody"}).json() == []
+    assert client.get("catalog/lines").status_code == 422
+
+    basic = {"manufacturer": "Bambu Lab", "material": "PLA", "line": "PLA Basic"}
+    colors = client.get("catalog", params=basic).json()
+    assert [(e["color"], e["weight"]) for e in colors] == [
+        ("Black", 250.0),
+        ("Black", 1000.0),
+        ("Jade White", 1000.0),
+    ]
+    assert colors[0]["line"] == "PLA Basic"
+    assert colors[0]["name"] == "PLA Basic Black"
+    assert client.get("catalog", params={**basic, "limit": 1}).json() == colors[:1]
+    assert client.get("catalog", params={**basic, "line": "PLA Nope"}).json() == []
+    assert client.get("catalog", params={**basic, "material": "PETG"}).json() == []
+    assert "line" not in find(client, "jade")[0]
+    assert client.get("catalog", params={**basic, "limit": 501}).status_code == 422
+    no_maker = client.get("catalog", params={"line": "PLA Basic"})
+    assert no_maker.status_code == 422
+    petg = client.get("catalog", params={"q": "black", "material": "PETG"}).json()
+    assert [e["name"] for e in petg] == ["PETG HF Black"]
+
+
 def test_reused_product_returns_its_price_and_current_brand(client, sources):
     client.post("catalog/sync")
     ref = find(client, "jade")[0]["ref"]
@@ -296,6 +335,7 @@ def test_disabled_catalog_is_kept_but_not_offered(client, sources, monkeypatch):
     assert client.post("catalog/sync").json()["detail"] == "catalog_disabled"
     assert use(client, ref).status_code == 409
     assert find(client, "jade") == []
+    assert client.get("catalog/lines", params={"manufacturer": "Acme"}).json() == []
     info = client.get("catalog/info").json()
     assert not info["enabled"] and info["count"] == 3
 

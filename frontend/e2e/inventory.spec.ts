@@ -20,12 +20,23 @@ test("set up a fresh test installation, create and move a spool", async ({
   await click("Spule anlegen");
   const catalogSearch = page.getByLabel("Filament suchen");
   await expect(catalogSearch).toBeVisible({ timeout: 120_000 });
+  // Manufacturer, then filament type, then color.
+  const maker = page.getByRole("combobox", { name: "Hersteller", exact: true });
+  await maker.selectOption("Bambu Lab");
+  const type = page.getByRole("combobox", { name: "Filamentart", exact: true });
+  const basic = type.getByRole("option", { name: /^PLA Basic \(/ });
+  await expect(basic).toHaveCount(1);
+  await type.selectOption((await basic.getAttribute("value"))!);
+  const colors = page.getByRole("list", { name: "Farben" });
+  await expect(colors.getByRole("button").first()).toBeVisible();
+  // The free search still works as a shortcut and takes precedence.
   await catalogSearch.fill("bambu pla basic");
-  await page
-    .getByRole("list", { name: "Treffer im Katalog" })
-    .getByRole("button")
-    .first()
-    .click();
+  await expect(
+    page.getByRole("list", { name: "Treffer im Katalog" }),
+  ).toBeVisible();
+  await expect(colors).toHaveCount(0);
+  await catalogSearch.fill("");
+  await colors.getByRole("button").first().click();
   await expect(page.getByRole("status")).toContainText("Übernommen");
   await save();
   await click("Marken");

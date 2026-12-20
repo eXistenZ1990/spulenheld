@@ -6,6 +6,8 @@ import type { ReactNode } from "react";
 import {
   CatalogPicker,
   catalogPath,
+  colorsPath,
+  linesPath,
   weight,
   type CatalogEntry,
 } from "./Catalog";
@@ -30,6 +32,22 @@ const info = {
   sources: [{ synced: 1765650000, status: "ok" }],
 };
 const pick = { product_id: 4, initial: 1000, tare: 250, price: 19.9 };
+const lines = [
+  { material: "PETG", line: "PETG HF", count: 1 },
+  { material: "PLA", line: "PLA Matte", count: 2 },
+];
+const shades: CatalogEntry[] = [
+  { ...entry, line: "PLA Matte", color: "Charcoal" },
+  {
+    ...entry,
+    id: 10,
+    ref: "ofd.example:ofd_10",
+    name: "PLA Matte Charcoal",
+    weight: 250,
+    line: "PLA Matte",
+    color: "Charcoal",
+  },
+];
 
 type Reply = (url: string, init?: RequestInit) => unknown;
 
@@ -37,7 +55,21 @@ function respond(url: string): unknown {
   if (url.endsWith("catalog/info")) return info;
   if (url.endsWith("session")) return { user: { role: "user" } };
   if (url.endsWith("catalog/use")) return pick;
+  if (url.includes("catalog/lines")) return lines;
+  if (url.includes("line=")) return shades;
   return [entry];
+}
+
+async function chooseLine(name: string) {
+  fireEvent.change(await screen.findByLabelText("Hersteller"), {
+    target: { value: "Bambu Lab" },
+  });
+  const select = await screen.findByLabelText("Filamentart");
+  const option = (await screen.findByRole("option", {
+    name,
+  })) as HTMLOptionElement;
+  fireEvent.change(select, { target: { value: option.value } });
+  return select as HTMLSelectElement;
 }
 
 function stub(reply: Reply, delay?: Promise<void>) {
@@ -81,8 +113,91 @@ it("builds the search path and formats weights", () => {
     "catalog?limit=40&q=pla&manufacturer=Bambu+Lab",
   );
   expect(catalogPath("", "")).toBe("catalog?limit=40");
+  expect(linesPath("Bambu Lab")).toBe("catalog/lines?manufacturer=Bambu+Lab");
+  expect(colorsPath("Bambu Lab", "PLA", "PLA Matte")).toBe(
+    "catalog?limit=500&manufacturer=Bambu+Lab&material=PLA&line=PLA+Matte",
+  );
   expect(weight(1000)).toBe("1 kg");
   expect(weight(250)).toBe("250 g");
+});
+
+it("picks a spool by manufacturer, filament type and color", async () => {
+  const calls = stub(respond);
+  const onPick = vi.fn();
+  show(<CatalogPicker onPick={onPick} productId={4} />);
+  expect(screen.queryByLabelText("Filamentart")).toBeNull();
+  await chooseLine("PLA Matte (2)");
+  expect(screen.getByRole("group", { name: "PETG" })).toBeTruthy();
+  const colors = await screen.findByRole("list", { name: "Farben" });
+  const tiles = colors.querySelectorAll("button");
+  expect(tiles).toHaveLength(2);
+  expect(tiles[0].textContent).toContain("Charcoal");
+  expect(tiles[1].textContent).toContain("250 g");
+  expect(calls.some((c) => c.url.endsWith("material=PLA&line=PLA+Matte"))).toBe(
+    true,
+  );
+  fireEvent.click(tiles[1]);
+  await vi.waitFor(() => expect(onPick).toHaveBeenCalledWith(pick));
+  const use = calls.find((c) => c.url === "/api/v1/catalog/use")!;
+  expect(JSON.parse(String(use.init?.body))).toEqual({ ref: shades[1].ref });
+});
+
+it("starts over with the filament type when the manufacturer changes", async () => {
+  stub(respond);
+  show(<CatalogPicker onPick={() => {}} />);
+  await chooseLine("PLA Matte (2)");
+  expect(await screen.findByRole("list", { name: "Farben" })).toBeTruthy();
+  const maker = screen.getByLabelText("Hersteller");
+  fireEvent.change(maker, { target: { value: "" } });
+  expect(screen.queryByLabelText("Filamentart")).toBeNull();
+  expect(screen.queryByRole("list", { name: "Farben" })).toBeNull();
+  fireEvent.change(maker, { target: { value: "Bambu Lab" } });
+  const line = (await screen.findByLabelText(
+    "Filamentart",
+  )) as HTMLSelectElement;
+  expect(line.value).toBe("");
+  expect(screen.queryByRole("list", { name: "Farben" })).toBeNull();
+});
+
+it("prefers the free search over the color list", async () => {
+  stub(respond);
+  show(<CatalogPicker onPick={() => {}} />);
+  await chooseLine("PLA Matte (2)");
+  expect(await screen.findByRole("list", { name: "Farben" })).toBeTruthy();
+  await search("charcoal");
+  expect(screen.queryByRole("list", { name: "Farben" })).toBeNull();
+  expect(screen.getByRole("list", { name: "Treffer im Katalog" })).toBeTruthy();
+});
+
+it("clears an earlier search when a filament type is chosen", async () => {
+  stub(respond);
+  show(<CatalogPicker onPick={() => {}} />);
+  await search("charcoal");
+  await chooseLine("PLA Matte (2)");
+  expect(await screen.findByRole("list", { name: "Farben" })).toBeTruthy();
+  expect(
+    (screen.getByLabelText("Filament suchen") as HTMLInputElement).value,
+  ).toBe("");
+});
+
+it("drops a filament type that a catalog refresh removed", async () => {
+  let offered = lines;
+  stub((url) => {
+    if (url.endsWith("session")) return { user: { role: "admin" } };
+    if (url.endsWith("catalog/sync")) return info;
+    if (url.includes("catalog/lines")) return offered;
+    return respond(url);
+  });
+  show(<CatalogPicker onPick={() => {}} />);
+  const select = await chooseLine("PLA Matte (2)");
+  expect(await screen.findByRole("list", { name: "Farben" })).toBeTruthy();
+  offered = lines.filter((l) => l.line !== "PLA Matte");
+  fireEvent.click(screen.getByText("Jetzt aktualisieren"));
+  await vi.waitFor(() =>
+    expect(screen.queryByRole("option", { name: "PLA Matte (2)" })).toBeNull(),
+  );
+  expect(select.value).toBe("");
+  expect(screen.queryByRole("list", { name: "Farben" })).toBeNull();
 });
 
 it("searches the catalog and hands the chosen spool to the form", async () => {
