@@ -355,3 +355,24 @@ def test_picture_urls_are_bound_to_their_model(client, library):
     assert client.post("printers", json=body).status_code == 201
     printer = client.get("printers").json()["printers"][0]
     assert (printer["catalog_id"], printer["catalog_model"]) == (p1s["id"], p1s["ref"])
+
+
+def test_mobile_catalog_picture_for_unambiguous_short_name(client, library):
+    files, _ = library
+    p1s = models_after_sync(client)["Bambu Lab P1S"]
+    body = {"name": "Workshop", "model": "P1S", "connection": "none"}
+    assert client.post("printers", json=body).status_code == 201
+    token = client.post("mobile/login", json=admin).json()["token"]
+    client.cookies.clear()
+    headers = {"Authorization": "Bearer " + token}
+    p = client.get("printers", headers=headers).json()["printers"][0]
+    assert (p["catalog_id"], p["catalog_model"]) == (p1s["id"], p1s["ref"])
+    url = f"printer-catalog/{p['catalog_id']}/image"
+    assert client.get(url).status_code == 401
+    image = client.get(url, params={"ref": p["catalog_model"]}, headers=headers)
+    assert image.content == PNG and image.headers["content-type"] == "image/png"
+
+    files[raw("Prusa.json")] = vendor("Prusa", "Prusa MK4S", "Prusa P1S")
+    assert client.post("printer-catalog/sync", headers=headers).status_code == 200
+    p = client.get("printers", headers=headers).json()["printers"][0]
+    assert p["catalog_id"] is None and p["catalog_model"] is None

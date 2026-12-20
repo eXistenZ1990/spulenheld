@@ -83,6 +83,13 @@ const labels: Record<string, string> = {
   addproducts: "Filament anlegen|Add filament",
   addlocations: "Lagerort anlegen|Add location",
   setup: "Admin-Konto erstellen|Create admin account",
+  firstSetup: "Ersteinrichtung|Initial setup",
+  access: "Anmeldung|Sign in",
+  returning: "Willkommen zurück|Welcome back",
+  signInHint:
+    "Melde dich an, um deinen Filamentbestand zu verwalten.|Sign in to manage your filament inventory.",
+  maskInput: "Zeichen verbergen|Hide characters",
+  revealInput: "Zeichen anzeigen|Show characters",
   welcome: "Willkommen bei Spulenheld|Welcome to Spulenheld",
   intro:
     "Richte das erste Konto für deinen Filamentbestand ein.|Set up the first account for your filament inventory.",
@@ -91,6 +98,7 @@ const labels: Record<string, string> = {
   password: "Passwort|Password",
   hint: "Mindestens 10 Zeichen|At least 10 characters",
   logout: "Abmelden|Sign out",
+  allMaterials: "Alle Materialien|All materials",
   search: "Suchen …|Search …",
   edit: "Bearbeiten|Edit",
   save: "Speichern|Save",
@@ -109,10 +117,6 @@ const labels: Record<string, string> = {
   first:
     "Lege zuerst die benötigten Stammdaten an.|Create the required records first.",
   unassigned: "Nicht zugeordnet|Unassigned",
-  theme: "Farbschema|Theme",
-  light: "Hell|Light",
-  dark: "Dunkel|Dark",
-  system: "System|System",
   gross: "Bruttogewicht (g)|Gross weight (g)",
   copy: "Duplizieren|Duplicate",
   back: "Zurück|Back",

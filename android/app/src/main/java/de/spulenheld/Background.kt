@@ -73,7 +73,7 @@ fun notifyStock(ctx: Context, p: Profile, stock: Stock) {
     if (signature == prefs.getString(p.key, null)) return
     val intent = Intent(ctx, MainActivity::class.java).putExtra("alerts", p.key)
     val launch = PendingIntent.getActivity(ctx, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    val notification = NotificationCompat.Builder(ctx, "alerts").setSmallIcon(R.drawable.icon).setContentTitle("Spulenheld · " + p.user).setContentText(tr("Offene Warnungen: ", "Active alerts: ") + count + " · " + p.url).setContentIntent(launch).setAutoCancel(true).build()
+    val notification = NotificationCompat.Builder(ctx, "alerts").setSmallIcon(R.drawable.mark).setContentTitle("Spulenheld · " + p.user).setContentText(tr("Offene Warnungen: ", "Active alerts: ") + count + " · " + p.url).setContentIntent(launch).setAutoCancel(true).build()
     manager.notify(id, notification)
     prefs.edit { putString(p.key, signature) }
 }

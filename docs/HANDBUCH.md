@@ -12,7 +12,7 @@ Die Bilder zeigen die Demo-Instanz mit Simulator. Sie werden mit `e2e/quality.sp
 4. Unter **Lagerorte** Räume, Regale, Fächer oder Trockenboxen verschachteln.
 5. Unter **Spulen** mit **Spule anlegen** die erste Spule erfassen.
 
-Oben rechts wechseln die Schaltflächen die Sprache (DE/EN) und das Farbschema (System, Hell, Dunkel). Das Scan-Symbol öffnet die Kamera für QR-Etiketten.
+Oben rechts wechselst du die Sprache (DE/EN). Web- und Android-App bleiben auch bei heller Systemeinstellung dunkel. Das Scan-Symbol öffnet die Kamera für QR-Etiketten.
 
 ## Übersicht
 
@@ -187,7 +187,7 @@ Unter **Daten & Sicherung → App verbinden** einen Kopplungscode erstellen und 
 
 ## Bedienung ohne Maus
 
-Alle Funktionen sind per Tastatur erreichbar: Tab und Umschalt+Tab wechseln zwischen Elementen, Enter und Leertaste lösen aus. Farben sind immer zusätzlich als Name oder Hex-Wert beschriftet. Hell- und Dunkelmodus erfüllen WCAG 2.1 AA. Die Prüfung beschreibt [QUALITY.md](QUALITY.md).
+Alle Funktionen sind per Tastatur erreichbar: Tab und Umschalt+Tab wechseln zwischen Elementen, Enter und Leertaste lösen aus. Farben sind immer zusätzlich als Name oder Hex-Wert beschriftet. Automatisierte Tests prüfen die dunkle Oberfläche auf Barrierefreiheit. Die Prüfung beschreibt [QUALITY.md](QUALITY.md).
 
 ## Bilder aktualisieren
 

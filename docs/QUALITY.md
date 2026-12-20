@@ -4,7 +4,7 @@ Measured on 2026-12-13 with `frontend/e2e/quality.spec.ts` against a fresh demo 
 
 ## Accessibility
 
-- axe-core 4 with the tags wcag2a, wcag2aa, wcag21a and wcag21aa on nine pages (overview, spool list, spool details, spool form, filaments, locations, printers with AMS and print jobs, data and backup, labels), each in light and dark mode: no violations.
+- axe-core 4 with the tags wcag2a, wcag2aa, wcag21a and wcag21aa on nine pages (overview, spool list, spool details, spool form, filaments, locations, printers with AMS and print jobs, data and backup, labels), with both light and dark system preferences. The fixed dark palette was rechecked with a legacy light setting in browser storage. No violations were reported.
 - Fixed: the language toggle showed "DE" but was named "Sprache" (WCAG 2.5.3 Label in Name). Its name is now "Sprache: DE".
 - Keyboard: the first Tab reaches an interactive element; all controls are native buttons, links and form fields.
 - Not automated: screen reader walkthroughs, 200 % zoom and reduced motion. Check these manually for larger UI changes.

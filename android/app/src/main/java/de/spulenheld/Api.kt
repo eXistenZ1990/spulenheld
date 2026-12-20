@@ -4,12 +4,15 @@ import com.google.gson.Gson
 import java.util.concurrent.TimeUnit
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
+import retrofit2.http.Streaming
 
 data class Login(val username: String, val password: String)
 data class Pairing(val version: Int, val url: String, val code: String)
@@ -79,7 +82,7 @@ fun unitName(u: Ams): String = when (u.kind) {
 }
 
 // connection is null in snapshots cached by older app versions.
-data class Printer(val id: Int, val name: String, val status: String, val units: List<Ams>, val connection: String? = null)
+data class Printer(val id: Int, val name: String, val status: String, val units: List<Ams>, val connection: String? = null, val catalog_id: Int? = null, val catalog_model: String? = null)
 data class Devices(val printers: List<Printer> = emptyList(), val removed: List<Int> = emptyList())
 data class Need(val id: Int, val need: Int)
 data class Limits(val humidity: Int = 4)
@@ -138,6 +141,10 @@ interface Api {
 
     @GET("printers")
     suspend fun devices(): Devices
+
+    @Streaming
+    @GET("printer-catalog/{id}/image")
+    suspend fun printerPicture(@Path("id") id: Int, @Query("ref") ref: String): ResponseBody
 
     @GET("overview")
     suspend fun overview(): Overview

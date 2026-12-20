@@ -57,6 +57,13 @@ test("set up a fresh test installation, create and move a spool", async ({
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
+  await page.getByRole("navigation").getByText("Spulen").click();
+  await page.getByLabel("Material", { exact: true }).selectOption("PLA");
+  await expect(page.locator(".tiles .material-card")).toHaveCount(2);
+  await page.getByRole("button", { name: "Liste", exact: true }).click();
+  await page.reload();
+  await expect(page.locator(".rows .material-card")).toHaveCount(2);
+  await page.getByRole("link").filter({ hasText: "Box 1" }).click();
   await page.getByLabel("Sprache").click();
   await expect(page.getByText("Edit", { exact: true })).toBeVisible();
 });

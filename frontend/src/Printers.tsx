@@ -3,7 +3,9 @@ import { Link } from "react-router-dom";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import {
   Plus,
-  Printer,
+  Pencil,
+  Trash2,
+  Layers3,
   Radio,
   ScanSearch,
   Thermometer,
@@ -11,6 +13,7 @@ import {
 } from "lucide-react";
 import { t, api, lookup, place, title, type Inventory, type Row } from "./data";
 import { Button } from "./ui/button";
+import { Filament, Gauge } from "./Filament";
 import { Jobs } from "./Jobs";
 import {
   ModelPicture,
@@ -728,7 +731,9 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
   return (
     <div className="grid gap-5">
       <div className="flex gap-3 flex-wrap items-center justify-between">
-        <h1>{t("printers")}</h1>
+        <h1>
+          {t("printers")} <small>{printers.length}</small>
+        </h1>
         {admin && (
           <Button onClick={() => edit("new")}>
             <Plus size={18} />
@@ -780,19 +785,19 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
       )}
       {!printers.length && (
         <div className="panel blank">
-          <Printer size={46} />
+          <div className="printer-art" aria-hidden="true" />
           <h2>{t("start")}</h2>
           <p>{t("guide")}</p>
         </div>
       )}
       {printers.map((p) => (
         <article className="panel device" key={p.id}>
-          <div className="flex gap-3 items-center flex-wrap">
+          <div className="machine-head">
             <ModelPicture
               key={p.catalog_model}
               id={p.catalog_id}
               modelRef={p.catalog_model}
-              size={64}
+              size={118}
             />
             <div className="grow">
               <h2>{p.name}</h2>
@@ -808,19 +813,15 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
               </p>
             </div>
             {!unlinked(p.connection) && (
-              <b className="flex items-center gap-2">
-                <Radio
-                  size={18}
-                  color={
-                    p.status === "online" ? "var(--accent)" : "currentColor"
-                  }
-                />
+              <b className={"connection " + p.status}>
+                <Radio size={18} />
                 {t(p.status)}
               </b>
             )}
             {admin && (
               <>
                 <Button variant="secondary" onClick={() => edit(p)}>
+                  <Pencil size={16} />
                   {t("edit")}
                 </Button>
                 <Button
@@ -830,6 +831,7 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
                     action.mutate({ url: "printers/" + p.id })
                   }
                 >
+                  <Trash2 size={16} />
                   {t("remove")}
                 </Button>
               </>
@@ -863,42 +865,63 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
             const loaded = manual ? u.slots.find((s) => s.spool) : undefined;
             return (
               <section key={u.id}>
-                <div className="flex gap-3 items-center flex-wrap mb-3">
+                <div className="unit-head">
+                  <Layers3 size={19} />
                   <b className="grow">{unitName(u)}</b>
                   {u.humidity != null && (
-                    <>
+                    <span>
                       <Droplets size={16} />
                       {t("humidity")} {u.humidity}
-                    </>
+                    </span>
                   )}
                   {u.temp != null && (
-                    <>
+                    <span>
                       <Thermometer size={16} />
                       {u.temp} °C
-                    </>
+                    </span>
                   )}
                 </div>
                 <div className="bays">
                   {u.slots.map((s) => {
                     const r = lookup(data, "spools", s.spool),
                       report = s.report,
-                      full = !!Object.keys(report).length;
+                      full = !!Object.keys(report).length,
+                      product = r
+                        ? lookup(data, "products", r.product_id)
+                        : undefined,
+                      colors = report.color
+                        ? [report.color]
+                        : Array.isArray(product?.colors)
+                          ? product.colors
+                          : [];
+                    // The AMS reports -1 when it cannot measure the spool.
+                    const level = r
+                      ? Number(r.percent) / 100
+                      : report.remain !== undefined && report.remain >= 0
+                        ? report.remain / 100
+                        : 1;
                     const inner = (
                       <>
                         <b>
                           {t("slot")} {s.index + 1}{" "}
                           {s.active && "· " + t("current")}
                         </b>
-                        <div
-                          className={full ? "reel" : "reel vacant"}
-                          style={{ backgroundColor: report.color }}
-                        />
+                        {full || r ? (
+                          <Filament colors={colors} level={level} />
+                        ) : (
+                          <span className="vacancy" aria-hidden="true" />
+                        )}
                         <strong>
-                          {report.material} {report.color}
+                          {report.material || product?.material}{" "}
+                          {report.color || colors.join(" / ")}
                         </strong>
                         {r ? (
                           <span>
                             {r.number} · {r.remaining} g · {r.percent}%
+                            <Gauge
+                              percent={Number(r.percent)}
+                              colors={colors}
+                            />
                           </span>
                         ) : report.uuid ? (
                           <span>

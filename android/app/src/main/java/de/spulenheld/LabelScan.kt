@@ -118,5 +118,5 @@ private fun LabelChoices(vm: StockViewModel, barcode: String?, known: Product?, 
     Choice(tr("Filament aus der Liste", "Filament from the list"), "–", stock.products.map { it.id to stock.title(it.id) }, open) { id ->
         stock.product(id)?.let(choose)
     }
-    Secondary(if (paused) tr("Erkennung fortsetzen", "Resume recognition") else tr("Erkennung anhalten", "Pause recognition"), toggle)
+    Secondary(if (paused) tr("Erkennung fortsetzen", "Resume recognition") else tr("Erkennung anhalten", "Pause recognition"), click = toggle)
 }

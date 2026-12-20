@@ -15,9 +15,10 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -27,6 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -53,12 +56,24 @@ fun CameraFrames(process: (InputImage) -> Task<*>?) {
     var granted by remember { mutableStateOf(ctx.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
     if (!granted) {
-        Button(onClick = { permission.launch(Manifest.permission.CAMERA) }) { Text(tr("Kamera freigeben", "Allow camera")) }
+        Action(tr("Kamera freigeben", "Allow camera"), icon = R.drawable.ic_scan_line) { permission.launch(Manifest.permission.CAMERA) }
         return
     }
     val view = remember { PreviewView(ctx) }
     var error by remember { mutableStateOf(false) }
-    AndroidView(factory = { view }, modifier = Modifier.fillMaxWidth().height(360.dp))
+    Box(Modifier.fillMaxWidth().height(360.dp).clip(PanelShape)) {
+        AndroidView(factory = { view }, modifier = Modifier.matchParentSize())
+        Canvas(Modifier.matchParentSize()) {
+            val side = size.minDimension * .36f
+            for (x in listOf(-1, 1)) {
+                for (y in listOf(-1, 1)) {
+                    val corner = center + Offset(side * x, side * y)
+                    drawLine(Orange, corner, corner - Offset(26.dp.toPx() * x, 0f), 4.dp.toPx())
+                    drawLine(Orange, corner, corner - Offset(0f, 26.dp.toPx() * y), 4.dp.toPx())
+                }
+            }
+        }
+    }
     if (error) Text(tr("Kamera nicht verfügbar", "Camera not available"))
     DisposableEffect(owner) {
         val provider = ProcessCameraProvider.getInstance(ctx)
@@ -125,7 +140,7 @@ fun TagScan(activity: MainActivity, vm: StockViewModel) {
     val url = vm.profile!!.url
     Text(if (write) tr("Eigenen beschreibbaren NTAG anhalten. Der bisherige Inhalt wird ersetzt.", "Hold your writable NTAG near the phone. Its previous content will be replaced.") else tr("NFC-Tag oder Chip einer Bambu-Spule an das Gerät halten", "Hold the NFC tag or a Bambu spool's chip near the phone"))
     var armed by remember { mutableStateOf(!write) }
-    if (!armed) Button(onClick = { armed = true }) { Text(tr("Tag jetzt beschreiben", "Write tag now")) }
+    if (!armed) Action(tr("Tag jetzt beschreiben", "Write tag now"), icon = R.drawable.ic_nfc) { armed = true }
     if (armed) {
         DisposableEffect(adapter) {
             var active = true

@@ -21,6 +21,7 @@ fun Snapshot?.read(): Stock = if (this == null) Stock() else Network.gson.fromJs
 @Singleton
 class Repository @Inject constructor(private val storage: Storage) {
     private val lock = Mutex()
+    val pictures = PrinterPictures(::service)
     private val db = storage.db
     private val dao = db.store()
     private val gson = Network.gson
@@ -50,6 +51,7 @@ class Repository @Inject constructor(private val storage: Storage) {
             dao.clear(p.key)
             dao.remove(p.key)
         }
+        pictures.clear(p.key)
     }
     suspend fun discard(p: Profile) = lock.withLock {
         db.withTransaction {

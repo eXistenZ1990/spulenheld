@@ -164,13 +164,15 @@ test("accessibility, print usage, screenshots and performance", async ({
   expect(spool.remaining).toBe(976.5);
 
   const violations: string[] = [];
-  for (const theme of ["light", "dark"]) {
-    await page.addInitScript((value) => {
-      localStorage.theme = value;
-    }, theme);
+  await page.addInitScript(() => {
+    localStorage.theme = "light";
+  });
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
     for (const [name, path] of pages) {
       await page.setViewportSize({ width: 1280, height: 860 });
       await open(page, path);
+      await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
       const result = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
         .analyze();
@@ -183,9 +185,7 @@ test("accessibility, print usage, screenshots and performance", async ({
     }
   }
   if (shots) {
-    await page.addInitScript(() => {
-      localStorage.theme = "light";
-    });
+    await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, "/printers");
     await page.screenshot({ path: `${shots}mobile-printers.png` });

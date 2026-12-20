@@ -3,6 +3,8 @@ import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import {
   ShoppingBasket,
   TriangleAlert,
+  CircleCheck,
+  Plus,
   Disc3,
   Scale,
   Coins,
@@ -244,7 +246,7 @@ export function Dashboard({
                     : "/brands/new"
               }
             >
-              +{" "}
+              <Plus size={18} />
               {t(
                 data.products.length
                   ? "addspools"
@@ -256,7 +258,8 @@ export function Dashboard({
           </Button>
         )}
       </div>
-      <div className="metrics">
+      <div className="metrics stock-hero">
+        <i aria-hidden="true" className="hero-spool" />
         {[
           [
             Disc3,
@@ -292,16 +295,24 @@ export function Dashboard({
             {t("materials")}
           </h2>
           {!materials.length && (
-            <p>{t(data.products.length ? "start" : "noStock")}</p>
+            <div className="empty-stock">
+              <Disc3 size={54} strokeWidth={1.2} />
+              <p>{t(data.products.length ? "start" : "noStock")}</p>
+            </div>
           )}
-          {materials.map(([name, count]) => (
+          {materials.map(([name, count], index) => (
             <div key={name}>
               <div className="flex justify-between">
                 <b>{name}</b>
                 <span>{count}</span>
               </div>
               <div className="bar">
-                <div style={{ width: (100 * count) / o.count + "%" }} />
+                <div
+                  style={{
+                    background: "var(--mix-" + (index % 5) + ")",
+                    width: (100 * count) / o.count + "%",
+                  }}
+                />
               </div>
             </div>
           ))}
@@ -311,7 +322,12 @@ export function Dashboard({
             <TriangleAlert />
             {t("alerts")} <small>{alerts}</small>
           </h2>
-          {!alerts && <p>{t("noAlerts")}</p>}
+          {!alerts && (
+            <p className="all-clear">
+              <CircleCheck size={18} />
+              {t("noAlerts")}
+            </p>
+          )}
           {short.map((job) => (
             <Link className="line" to="/printers" key={"short" + job.id}>
               <span>

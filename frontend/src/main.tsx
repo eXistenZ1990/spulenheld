@@ -21,17 +21,15 @@ import {
 import { useTranslation } from "react-i18next";
 import {
   Disc3,
+  MapPin,
+  ChevronRight,
   Layers3,
   Tag,
   Warehouse,
   LogOut,
   Search,
   Plus,
-  ChevronRight,
   ArrowLeft,
-  Monitor,
-  Sun,
-  Moon,
   Copy,
   Pencil,
   Trash2,
@@ -54,11 +52,18 @@ import { Editor, fieldLabel } from "./Editor";
 import { DryingPanel } from "./Drying";
 import { Button } from "./ui/button";
 import "./style.css";
+import "./workshop.css";
+import { Filament, Gauge } from "./Filament";
 import { Dashboard, History } from "./Dashboard";
 import { Labels, Scanner, Tools } from "./Tools";
 import {
   Printer,
-  House,
+  LayoutDashboard,
+  Eye,
+  EyeOff,
+  UserRound,
+  LockKeyhole,
+  ArrowRight,
   Database,
   ScanLine,
   QrCode,
@@ -76,22 +81,28 @@ const icons = {
 function Logo() {
   return (
     <div className="logo">
-      <Disc3 size={34} strokeWidth={2.6} />
+      <svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true">
+        <g
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="3.7"
+          strokeLinecap="round"
+        >
+          <circle cx="19" cy="19" r="16" />
+          <circle cx="19" cy="19" r="10" />
+          <circle cx="19" cy="19" r="4" />
+          <path d="M19 35h18" />
+        </g>
+      </svg>
       Spulenheld
     </div>
   );
 }
 function Settings() {
   const { i18n } = useTranslation();
-  const [theme, set] = useState(localStorage.theme || "system");
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.theme = theme;
-  }, [theme]);
   useEffect(() => {
     document.documentElement.lang = i18n.language;
   }, [i18n.language]);
-  const Icon = theme === "system" ? Monitor : theme === "dark" ? Moon : Sun;
   return (
     <div className="flex items-center gap-1">
       <Button
@@ -104,26 +115,11 @@ function Settings() {
       >
         {i18n.language.toUpperCase()}
       </Button>
-      <Button
-        variant="ghost"
-        aria-label={t("theme") + " · " + t(theme)}
-        title={t(theme)}
-        onClick={() =>
-          set(
-            theme === "system"
-              ? "light"
-              : theme === "light"
-                ? "dark"
-                : "system",
-          )
-        }
-      >
-        <Icon size={19} />
-      </Button>
     </div>
   );
 }
 function Login({ setup }: { setup: boolean }) {
+  const [visible, setVisible] = useState(false);
   const auth = useMutation({
     mutationFn: (body: Row) => api(setup ? "setup" : "login", "POST", body),
     onSuccess: () => location.reload(),
@@ -134,11 +130,10 @@ function Login({ setup }: { setup: boolean }) {
         <Logo />
         <Settings />
       </header>
-      <div className="login panel">
+      <div className="login">
         <div className="art" aria-hidden="true">
-          <div />
-          <div />
-          <div />
+          <div className="orbit" />
+          <div className="hero-spool" />
         </div>
         <form
           onSubmit={(e) => {
@@ -150,27 +145,46 @@ function Login({ setup }: { setup: boolean }) {
             });
           }}
         >
-          <h1>{t(setup ? "welcome" : "login")}</h1>
-          {setup && <p>{t("intro")}</p>}
+          <div className="login-kicker">
+            {t(setup ? "firstSetup" : "access")}
+          </div>
+          <h1>
+            {t(setup ? "welcome" : "returning")}
+            <span>.</span>
+          </h1>
+          <p>{t(setup ? "intro" : "signInHint")}</p>
           <label>
             {t("username")}
-            <input name="username" required autoComplete="username" />
+            <span className="credential">
+              <UserRound size={18} />
+              <input name="username" required autoComplete="username" />
+            </span>
           </label>
           <label>
             {t("password")}
-            <input
-              type="password"
-              name="password"
-              required
-              minLength={10}
-              placeholder={t("hint")}
-              autoComplete={setup ? "new-password" : "current-password"}
-            />
+            <span className="credential">
+              <LockKeyhole size={18} />
+              <input
+                type={visible ? "text" : "password"}
+                name="password"
+                required
+                minLength={10}
+                placeholder={t("hint")}
+                autoComplete={setup ? "new-password" : "current-password"}
+              />
+              <button
+                type="button"
+                aria-label={t(visible ? "maskInput" : "revealInput")}
+                onClick={() => setVisible(!visible)}
+              >
+                {visible ? <EyeOff size={19} /> : <Eye size={19} />}
+              </button>
+            </span>
           </label>
           {auth.error && <p role="alert">{auth.error.message}</p>}
           <Button disabled={auth.isPending}>
             {t(setup ? "setup" : "login")}
-            <ChevronRight size={18} />
+            <ArrowRight size={19} />
           </Button>
         </form>
       </div>
@@ -185,58 +199,108 @@ function Summary({ data, k, r }: { data: Inventory; k: Section; r: Row }) {
         ? lookup(data, "products", r.product_id)
         : null;
   const Icon = icons[k];
-  const pct = Math.min(100, Number(r.percent ?? 100));
-  const colors = p?.colors as string[] | undefined;
+  if (p) {
+    const colors = Array.isArray(p.colors) ? p.colors : [];
+    const brand = lookup(data, "brands", p.brand_id);
+    const spool = k === "spools";
+    const count = spool
+      ? 0
+      : data.spools.filter((x) => x.product_id === p.id).length;
+    return (
+      <div className="material-card">
+        <div className="material-art">
+          <Filament
+            colors={colors}
+            level={spool ? Number(r.percent) / 100 : 1}
+          />
+          <span className="material-key">{p.material}</span>
+          {spool && <span className="serial">{r.number}</span>}
+        </div>
+        <div className="material-info">
+          <div className="material-title">
+            <b>
+              {[p.name, p.variant, p.color_name].filter(Boolean).join(" · ")}
+            </b>
+            <ChevronRight size={17} />
+          </div>
+          <p>
+            {[brand?.name, p.material, ...colors].filter(Boolean).join(" · ")}
+          </p>
+          {spool ? (
+            <>
+              <div className="weight">
+                <strong>{r.remaining} g</strong>
+                <span>{Math.round(Number(r.percent))}%</span>
+              </div>
+              <Gauge percent={Number(r.percent)} colors={colors} />
+              <div className="storage">
+                <span>
+                  {r.slot_id ? (
+                    <>
+                      <Printer size={15} />
+                      <Position id={Number(r.slot_id)} />
+                    </>
+                  ) : (
+                    <>
+                      <MapPin size={15} />
+                      {place(data, r.location_id)}
+                    </>
+                  )}
+                </span>
+                <b>{t(String(r.status))}</b>
+              </div>
+            </>
+          ) : (
+            <div className="storage">
+              <span>Ø {p.diameter} mm</span>
+              <b>
+                {count} {t(count === 1 ? "singleSpool" : "spools")}
+              </b>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+  const related =
+    k === "brands"
+      ? data.products.filter((x) => x.brand_id === r.id)
+      : data.spools.filter((x) => x.location_id === r.id && !x.slot_id);
+  const count = related.length;
   return (
     <div className="summary">
-      {colors ? (
-        <div
-          className="ring"
-          style={{
-            background:
-              "conic-gradient(" +
-              colors.join(",") +
-              ", " +
-              colors[0] +
-              " " +
-              pct +
-              "%, var(--line) " +
-              pct +
-              "%)",
-          }}
-        >
-          <span>
-            {r.percent != null ? Math.round(Number(r.percent)) + "%" : ""}
-          </span>
-        </div>
-      ) : (
-        <Icon size={30} />
-      )}
+      <span className="category-mark">
+        <Icon size={24} />
+      </span>
       <div className="grow min-w-0">
         <b>{title(data, k, r)}</b>
-        <p>
-          {r.number && r.number + " · "}
-          {colors?.join(" / ")}
-          {k === "locations"
-            ? r.description
-            : k === "brands"
-              ? r.website
-              : null}
-        </p>
+        <p>{k === "locations" ? r.description : r.website}</p>
       </div>
-      {k === "spools" && (
-        <div>
-          <b>{r.remaining} g</b>
-          <p>
-            {r.slot_id ? (
-              <Position id={Number(r.slot_id)} />
-            ) : (
-              place(data, r.location_id)
-            )}{" "}
-            · {t(String(r.status))}
-          </p>
+      {(k === "locations" || k === "brands") && (
+        <div className="category-total">
+          <span aria-hidden="true">
+            {related.slice(0, 6).map((x) => {
+              const colors = (
+                k === "brands" ? x : lookup(data, "products", x.product_id)
+              )?.colors;
+              return Array.isArray(colors) && colors[0] ? (
+                <i key={String(x.id)} style={{ background: colors[0] }} />
+              ) : null;
+            })}
+          </span>
+          {count}{" "}
+          {t(
+            k === "brands"
+              ? count === 1
+                ? "singleProduct"
+                : "products"
+              : count === 1
+                ? "singleSpool"
+                : "spools",
+          )}
         </div>
       )}
+      <ChevronRight className="summary-arrow" size={18} />
     </div>
   );
 }
@@ -253,7 +317,12 @@ function Page({
     nav = useNavigate(),
     client = useQueryClient();
   const [q, search] = useState(""),
-    [grid, toggle] = useState(false);
+    [material, setMaterial] = useState(""),
+    [grid, toggle] = useState(() =>
+      localStorage["layout-" + k]
+        ? localStorage["layout-" + k] === "grid"
+        : k === "spools" || k === "products",
+    );
   const row = lookup(data, k, id ?? null);
   const del = useMutation({
     mutationFn: () => api(k + "/" + id, "DELETE"),
@@ -346,6 +415,9 @@ function Page({
                 {fields[k]
                   .split(" ")
                   .filter((key) => {
+                    // The material card already shows the storage location unless loaded.
+                    if (k === "spools" && key === "location_id" && !row.slot_id)
+                      return false;
                     const value = row[key];
                     if (Array.isArray(value)) return value.length > 0;
                     return value != null && value !== "";
@@ -383,16 +455,30 @@ function Page({
       </>
     );
   }
-  const rows = data[k].filter((r) =>
-    [
-      title(data, k, r),
-      ...Object.values(r),
-      place(data, r.location_id),
-      t(String(r.status)),
-    ]
-      .join(" ")
-      .toLowerCase()
-      .includes(q.toLowerCase()),
+  const productFor = (r: Row) =>
+    k === "products"
+      ? r
+      : k === "spools"
+        ? lookup(data, "products", r.product_id)
+        : undefined;
+  const materials = Array.from(
+    new Set(
+      data[k].map((r) => String(productFor(r)?.material || "")).filter(Boolean),
+    ),
+  ).sort();
+  const rows = data[k].filter(
+    (r) =>
+      (!material || productFor(r)?.material === material) &&
+      [
+        title(data, k, r),
+        ...Object.values(r),
+        String(productFor(r)?.colors ?? ""),
+        place(data, r.location_id),
+        t(String(r.status)),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(q.toLowerCase()),
   );
   const Icon = icons[k];
   return (
@@ -412,7 +498,7 @@ function Page({
           kg
         </p>
       )}
-      <div className="toolbar">
+      <div className="toolbar inventory-tools">
         <div className="relative grow">
           <Search className="absolute left-3 top-3" size={19} />
           <input
@@ -423,18 +509,43 @@ function Page({
             onChange={(e) => search(e.target.value)}
           />
         </div>
-        <Button
-          variant="secondary"
-          aria-label={t(grid ? "list" : "grid")}
-          onClick={() => toggle(!grid)}
-        >
-          {grid ? <List /> : <LayoutGrid />}
-        </Button>
+        {materials.length > 0 && (
+          <select
+            aria-label={t("material")}
+            value={material}
+            onChange={(e) => setMaterial(e.target.value)}
+          >
+            <option value="">{t("allMaterials")}</option>
+            {materials.map((m) => (
+              <option key={m}>{m}</option>
+            ))}
+          </select>
+        )}
+        <div className="segmented">
+          {[true, false].map((isGrid) => (
+            <button
+              type="button"
+              aria-label={t(isGrid ? "grid" : "list")}
+              aria-pressed={grid === isGrid}
+              key={String(isGrid)}
+              onClick={() => {
+                toggle(isGrid);
+                localStorage["layout-" + k] = isGrid ? "grid" : "list";
+              }}
+            >
+              {isGrid ? <LayoutGrid size={18} /> : <List size={19} />}
+            </button>
+          ))}
+        </div>
       </div>
       {!rows.length ? (
         <div className="blank panel">
-          <Icon size={50} />
-          <h2>{t(q ? "none" : "start")}</h2>
+          {!q && !material && k === "spools" ? (
+            <div className="hero-spool" />
+          ) : (
+            <Icon size={50} />
+          )}
+          <h2>{t(q || material ? "none" : "start")}</h2>
           {!q && write && need && (
             <>
               <p>{t("first")}</p>
@@ -511,7 +622,7 @@ function App() {
         <Logo />
         <nav>
           <NavLink to="/dashboard" data-short={t("shortDash")}>
-            <House size={21} />
+            <LayoutDashboard size={21} />
             {t("dashboard")}
           </NavLink>
           {sections.map((k) => {
@@ -533,7 +644,11 @@ function App() {
               </NavLink>
             );
           })}
-          <NavLink to="/printers" data-short={t("printers")}>
+          <NavLink
+            to="/printers"
+            className="nav-break"
+            data-short={t("printers")}
+          >
             <Printer size={21} />
             {t("printers")}
           </NavLink>
@@ -549,7 +664,12 @@ function App() {
       </aside>
       <section>
         <header>
-          <b>{user.username}</b>
+          <b className="account">
+            <span aria-hidden="true">
+              {user.username.slice(0, 1).toUpperCase()}
+            </span>
+            {user.username}
+          </b>
           <Button
             asChild
             variant="ghost"

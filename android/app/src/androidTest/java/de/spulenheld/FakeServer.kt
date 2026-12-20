@@ -18,6 +18,12 @@ class FakeServer : AutoCloseable {
 
     @Volatile var rejectLogin = false
 
+    @Volatile var picture: ByteArray? = null
+
+    @Volatile var pictureDelayMs = 0L
+    var pictureRef: String? = null
+    var workshop: Stock? = null
+
     private val createdId = 41
     private val server = MockWebServer()
 
@@ -29,15 +35,22 @@ class FakeServer : AutoCloseable {
                     val body = request.body?.utf8().orEmpty()
                     calls.add(Call(path, request.headers["Authorization"], body))
                     if (path == "mobile/login" && rejectLogin) return MockResponse(code = 401)
+                    if (path == "printer-catalog/42/image") {
+                        pictureRef = request.url.queryParameter("ref")
+                        val png = picture ?: return MockResponse(code = 404)
+                        Thread.sleep(pictureDelayMs)
+                        return MockResponse.Builder().addHeader("Content-Type", "image/png").body(okio.Buffer().write(png)).build()
+                    }
+                    val fixture = workshop
                     val json =
                         when (path) {
                             "mobile/exchange", "mobile/login" -> """{"token":"secret-token","username":"tester","role":"user"}"""
                             "mobile/sync" -> if (failSync) return MockResponse(code = 503) else sync(body)
                             "brands" -> """[{"id":1,"name":"Bambu","tare":250}]"""
-                            "products" -> """[{"id":1,"name":"Basic","brand_id":1,"material":"PLA","variant":"","colors":["#3366AA"],"color_name":"Blau","density":1.24,"diameter":1.75,"price":20}]"""
+                            "products" -> fixture?.let { com.google.gson.Gson().toJson(it.products) } ?: """[{"id":1,"name":"Basic","brand_id":1,"material":"PLA","variant":"","colors":["#3366AA"],"color_name":"Blau","density":1.24,"diameter":1.75,"price":20}]"""
                             "locations" -> """[{"id":1,"name":"Werkstatt","parent_id":null}]"""
-                            "spools" -> """[{"id":3,"product_id":1,"location_id":null,"initial":1000,"tare":250,"remaining":800,"status":"active","supplier":"","batch":"","notes":"","slot_id":null}]"""
-                            "printers" -> """{"printers":[],"removed":[]}"""
+                            "spools" -> fixture?.let { com.google.gson.Gson().toJson(it.spools) } ?: """[{"id":3,"product_id":1,"location_id":null,"initial":1000,"tare":250,"remaining":800,"status":"active","supplier":"","batch":"","notes":"","slot_id":null}]"""
+                            "printers" -> fixture?.let { com.google.gson.Gson().toJson(it.devices) } ?: """{"printers":[],"removed":[]}"""
                             "overview" -> """{"low":[],"dry":[],"shopping":[],"limits":{"humidity":60}}"""
                             else -> return MockResponse(code = 404)
                         }
@@ -72,4 +85,10 @@ fun resetProfiles() = runBlocking {
         .clear()
         .commit()
     english = false
+}
+
+fun testPicture(): ByteArray {
+    val png = java.io.ByteArrayOutputStream()
+    android.graphics.Bitmap.createBitmap(1024, 256, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, png)
+    return png.toByteArray()
 }

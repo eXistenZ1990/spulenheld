@@ -2,29 +2,52 @@ package de.spulenheld
 
 import androidx.activity.compose.BackHandler
 import androidx.camera.core.ExperimentalGetImage
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.toColorInt
+import java.text.NumberFormat
 import java.time.LocalDate
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.roundToInt
 
@@ -42,44 +65,91 @@ fun stateName(value: String) = when (value) {
 }
 
 @Composable
-fun ReelCard(stock: Stock, s: Spool, click: () -> Unit) {
+fun ReelCard(stock: Stock, s: Spool, click: (() -> Unit)? = null) {
     val product = stock.product(s.product_id)
-    val ratio = (s.remaining / s.initial).toFloat()
-    Card(onClick = click, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(s.label(), fontWeight = FontWeight.Bold)
-                Text(s.remaining.display() + " g · " + (ratio * 100).roundToInt() + " %")
+    val ratio = if (s.initial > 0) (s.remaining / s.initial).toFloat() else 0f
+    val colors = filamentColors(product?.colors.orEmpty())
+    val palette = MaterialTheme.colorScheme
+    val brand = stock.brands.find { it.id == product?.brand_id }?.name
+    val title = listOfNotNull(product?.name, product?.variant, product?.color_name).filter { it.isNotBlank() }.joinToString(" · ")
+    Column(Modifier.fillMaxWidth().clip(PanelShape).background(palette.surface).border(1.dp, palette.outlineVariant, PanelShape).then(if (click == null) Modifier else Modifier.clickable(onClick = click)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.clip(ControlShape).background(palette.surfaceVariant).padding(5.dp)) {
+                Reel(colors, Modifier.size(94.dp, 80.dp), ratio)
             }
-            LinearProgressIndicator(progress = { ratio.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = product?.colors?.firstOrNull()?.let { Color(it.toColorInt()) } ?: MaterialTheme.colorScheme.primary)
-            Text(stock.title(s.product_id), fontWeight = FontWeight.Medium)
-            Text(stock.position(s) + " · " + stateName(s.status), style = MaterialTheme.typography.bodySmall)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(product?.material ?: "–", Modifier.background(Graphite, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    Text(s.label(), color = palette.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                }
+                Text(title.ifBlank { "–" }, style = MaterialTheme.typography.titleMedium)
+                Text(listOfNotNull(brand, stateName(s.status)).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = palette.onSurfaceVariant)
+            }
+            if (click != null) Glyph(R.drawable.ic_chevron_right, 16)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text(grams(s.remaining) + " g", style = MaterialTheme.typography.titleMedium)
+            Box(Modifier.weight(1f)) { Gauge(colors, ratio) }
+            Text((ratio * 100).roundToInt().toString() + " %", style = MaterialTheme.typography.labelLarge)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Glyph(if (s.slot_id == null) R.drawable.ic_map_pin else R.drawable.ic_printer, 15)
+            Text(stock.position(s), style = MaterialTheme.typography.bodySmall, color = palette.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-fun Inventory(vm: StockViewModel) {
-    var query by remember { mutableStateOf("") }
+fun Inventory(vm: StockViewModel, modifier: Modifier = Modifier) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var material by rememberSaveable { mutableStateOf("") }
     val data = vm.stock
-    val rows = data.spools.filter { (it.label() + " " + data.title(it.product_id) + " " + data.position(it) + " " + it.batch + " " + it.notes).contains(query, true) }
-    Heading(tr("Spulen", "Spools") + " · " + rows.size)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(Modifier.weight(1f)) { Action(tr("QR scannen", "Scan QR")) { vm.openScanner() } }
-        Column(Modifier.weight(1f)) { Secondary(tr("NFC lesen", "Read NFC")) { vm.openScanner(nfc = true) } }
-    }
-    Field(tr("Suche", "Search"), query) { query = it }
-    if (vm.writable) {
-        Secondary(tr("+ Spule anlegen", "+ Add spool")) {
-            vm.scan = ScanState()
-            vm.page = Page.Form
+    val materials = remember(data.products, data.spools) { data.spools.mapNotNull { data.product(it.product_id)?.material }.distinct().sorted() }
+    val filter = material.takeIf { it in materials }.orEmpty()
+    val rows = remember(data, query, filter, english) {
+        data.spools.filter {
+            (filter.isEmpty() || data.product(it.product_id)?.material == filter) && (query.isBlank() || listOf(it.label(), data.title(it.product_id), data.position(it), it.batch, it.notes).joinToString(" ").contains(query.trim(), true))
         }
     }
-    if (rows.isEmpty()) Text(tr("Keine Spulen gefunden", "No spools found"))
-    rows.forEach { s ->
-        ReelCard(data, s) {
-            vm.scan = ScanState().also { it.selected = s.id }
-            vm.page = Page.Details
+    val listState = rememberLazyListState()
+    LazyColumn(modifier, state = listState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Banner(tr("Spulen", "Spools") + " · " + rows.size, tr("Restbestand", "Remaining stock") + "   " + NumberFormat.getNumberInstance(if (english) Locale.ENGLISH else Locale.GERMAN).format(rows.sumOf { it.remaining } / 1000) + " kg")
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) { Action(tr("QR scannen", "Scan QR"), icon = R.drawable.ic_scan_line) { vm.openScanner() } }
+                Column(Modifier.weight(1f)) { Secondary(tr("NFC lesen", "Read NFC"), R.drawable.ic_nfc) { vm.openScanner(nfc = true) } }
+            }
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = query, onValueChange = { query = it }, shape = ControlShape, placeholder = { Text(tr("Suche", "Search")) }, leadingIcon = { Glyph(R.drawable.ic_search) }, singleLine = true, modifier = Modifier.weight(1f))
+                if (vm.writable) {
+                    IconButton(onClick = {
+                        vm.scan = ScanState()
+                        vm.page = Page.Form
+                    }, modifier = Modifier.size(54.dp).background(MaterialTheme.colorScheme.inverseSurface, ControlShape)) {
+                        Icon(painterResource(R.drawable.ic_plus), tr("Spule anlegen", "Add spool"), tint = MaterialTheme.colorScheme.inverseOnSurface)
+                    }
+                }
+            }
+        }
+        if (materials.size > 1) {
+            item {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    (listOf("") + materials).forEach { m ->
+                        FilterChip(selected = m == filter, onClick = { material = m }, label = { Text(m.ifBlank { tr("Alle", "All") }) }, shape = ControlShape, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.inverseSurface, selectedLabelColor = MaterialTheme.colorScheme.inverseOnSurface))
+                    }
+                }
+            }
+        }
+        if (rows.isEmpty()) item { Section { Text(tr("Keine Spulen gefunden", "No spools found")) } }
+        items(rows, key = { it.id }) { s ->
+            ReelCard(data, s) {
+                vm.scan = ScanState().also { it.selected = s.id }
+                vm.page = Page.Details
+            }
         }
     }
 }
@@ -92,14 +162,16 @@ fun Details(vm: StockViewModel) {
         return
     }
     Heading(s.label())
-    ReelCard(vm.stock, s) {}
-    vm.stock.product(s.product_id)?.let { p -> Text(tr("Restlänge", "Length") + " · " + (s.remaining / (PI * p.diameter * p.diameter / 4 * p.density)).roundToInt() + " m") }
-    Text(tr("Leergewicht", "Tare") + " · " + s.tare.display() + " g")
-    if (s.notes.isNotBlank()) Text(s.notes)
+    ReelCard(vm.stock, s)
+    Section {
+        vm.stock.product(s.product_id)?.let { p -> Text(tr("Restlänge", "Length") + " · " + (s.remaining / (PI * p.diameter * p.diameter / 4 * p.density)).roundToInt() + " m") }
+        Text(tr("Leergewicht", "Tare") + " · " + s.tare.display() + " g")
+        if (s.notes.isNotBlank()) Text(s.notes)
+    }
     if (vm.writable) {
         Action(tr("Bearbeiten und wiegen", "Edit and weigh")) { vm.page = Page.Form }
-        if (s.slot_id == null) Secondary(tr("Lagerort scannen", "Scan location")) { vm.openScanner() }
-        if (s.id > 0 && s.tray_uuid == null) Secondary(tr("NFC-Tag beschreiben", "Write NFC tag")) { vm.openScanner(nfc = true, write = true) }
+        if (s.slot_id == null) Secondary(tr("Lagerort scannen", "Scan location"), R.drawable.ic_scan_line) { vm.openScanner() }
+        if (s.id > 0 && s.tray_uuid == null) Secondary(tr("NFC-Tag beschreiben", "Write NFC tag"), R.drawable.ic_nfc) { vm.openScanner(nfc = true, write = true) }
     }
 }
 
@@ -112,7 +184,7 @@ fun Choice(label: String, current: String, items: List<Pair<Int, String>>, open:
     }
     Column {
         Text(label, style = MaterialTheme.typography.labelLarge)
-        TextButton(onClick = { show(true) }, modifier = Modifier.fillMaxWidth()) { Text(current + "  ▾") }
+        Secondary(current + "  ▾") { show(true) }
         DropdownMenu(expanded = expanded, onDismissRequest = { show(false) }) {
             items.forEach { (id, title) ->
                 DropdownMenuItem(text = { Text(title) }, onClick = {
@@ -166,12 +238,13 @@ fun Form(vm: StockViewModel) {
         Secondary(tr("Abbrechen", "Cancel")) { scanning = false }
         return
     }
-    if (original == null) Secondary(tr("Etikett scannen", "Scan label")) { scanning = true }
+    if (original == null) Secondary(tr("Etikett scannen", "Scan label"), R.drawable.ic_scan_line) { scanning = true }
     if (s.slot_id == null) {
         Choice(tr("Filament", "Filament"), stock.title(s.product_id), stock.products.map { it.id to stock.title(it.id) }) { choose(it) }
         Choice(tr("Lagerort", "Location"), stock.place(s.location_id), listOf(0 to "–") + stock.places.map { it.id to stock.place(it.id) }) { s = s.copy(location_id = it.takeIf { v -> v > 0 }) }
     }
     Section {
+        Text(tr("Gewicht", "Weight"), style = MaterialTheme.typography.titleMedium)
         Field(tr("Anfangsgewicht (g)", "Initial weight (g)"), initial) {
             if (initial == remaining) remaining = it
             initial = it
@@ -211,7 +284,7 @@ fun Move(vm: StockViewModel) {
         Action(tr("Spule scannen", "Scan spool")) { vm.openScanner() }
         vm.stock.spools.filter { it.slot_id == null }.forEach { item -> ReelCard(vm.stock, item) { vm.scan.selected = item.id } }
     } else {
-        ReelCard(vm.stock, s) {}
+        ReelCard(vm.stock, s)
         if (s.slot_id != null) Text(tr("Zuerst aus dem Drucker entnehmen.", "Remove from the printer first."))
         Action(tr("Hierhin verschieben", "Move here"), s.slot_id == null && vm.writable && !vm.busy && destination != null) { vm.save(s.copy(location_id = destination)) }
     }
@@ -222,41 +295,91 @@ fun AmsPage(vm: StockViewModel) {
     val data = vm.stock
     var choose by remember { mutableStateOf<Int?>(null) }
     Heading(tr("Drucker & AMS", "Printers & AMS"))
-    if (data.devices.printers.isEmpty()) Text(tr("Noch keine Drucker eingerichtet", "No printers configured"))
+    if (data.devices.printers.isEmpty()) Banner(tr("Noch keine Drucker eingerichtet", "No printers configured"), tr("Drucker", "Printers"), R.drawable.printer)
     for (p in data.devices.printers) {
         val state = when {
             p.connection == "none" -> tr("Ohne Verbindung", "Not connected")
             vm.online -> p.status
             else -> "offline"
         }
-        Text(p.name + " · " + state, fontWeight = FontWeight.Bold)
+        val profile = vm.profile
+        key(profile?.key, p.id, p.catalog_id, p.catalog_model) {
+            val cover by produceState<android.graphics.Bitmap?>(null, vm.online) {
+                value = profile?.let { vm.repo.pictures.load(it, p, vm.online) }
+            }
+            Banner(p.name, state.replaceFirstChar { it.uppercase() }, R.drawable.printer, cover)
+        }
         for (u in p.units) {
             Section {
-                // Prusa printers have one slot without climate sensors.
-                Text(if (u.kind == "prusa") unitName(u) else unitName(u) + " · " + (u.temp?.display() ?: "–") + " °C · " + tr("Feuchte ", "Humidity ") + (u.humidity?.display() ?: "–"))
-                for (b in u.slots) {
-                    val current = data.spools.find { it.id == b.spool }
-                    val slot = (if (b.active) "● " else "") + (b.index + 1).toString() + " · " + listOfNotNull(b.report.material, b.report.color, current?.label()).joinToString(" ")
-                    Text(slot + if (!b.occupied()) tr("Leer", "Empty") else "", fontWeight = if (b.active) FontWeight.Bold else FontWeight.Normal)
-                    if (current != null) {
-                        TextButton(onClick = {
-                            vm.scan.selected = current.id
-                            vm.page = Page.Details
-                        }) { Text(current.remaining.display() + " g →") }
-                    } else if (b.occupied() && vm.writable && vm.online && p.status == "online") {
-                        if (!b.report.uuid.isNullOrEmpty()) {
-                            Secondary(tr("RFID-Spule anlegen", "Add RFID spool")) { vm.assign(b, null) }
-                        } else {
-                            Secondary(tr("Spule zuordnen", "Assign spool")) { choose = if (choose == b.id) null else b.id }
-                            if (choose == b.id) {
-                                val items = data.spools.filter { it.id > 0 && it.slot_id == null && it.status != "archived" && it.status != "empty" }.sortedByDescending { data.product(it.product_id)?.material == b.report.material }
-                                if (items.isEmpty()) Text(tr("Keine verfügbare Spule", "No available spool"))
-                                items.forEach { s ->
-                                    ReelCard(data, s) {
-                                        choose = null
-                                        vm.assign(b, s.id)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Glyph(R.drawable.ic_layers, 18)
+                    Text(unitName(u), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    u.humidity?.let {
+                        Glyph(R.drawable.ic_droplets, 16)
+                        Text(tr("Feuchte ", "Humidity ") + it.display(), style = MaterialTheme.typography.bodySmall)
+                    }
+                    u.temp?.let {
+                        Glyph(R.drawable.ic_thermometer, 16)
+                        Text(it.display() + " °C", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                u.slots.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { b ->
+                            val current = data.spools.find { it.id == b.spool }
+                            val product = current?.let { data.product(it.product_id) }
+                            val colors = filamentColors(b.report.color?.takeIf { it.isNotBlank() }?.let { listOf(it) } ?: product?.colors.orEmpty())
+                            val rfid = !b.report.uuid.isNullOrEmpty()
+                            val assign = b.occupied() && vm.writable && vm.online && p.status == "online" && b.spool == null
+                            val selected = b.active || choose == b.id
+                            val card = Modifier.weight(1f).clip(ControlShape).background(if (selected) SlotChosen else SlotSurface).border(if (selected) 2.dp else 1.dp, if (selected) Orange else SlotEdge, ControlShape)
+                            Column(
+                                card.then(
+                                    if (current != null || assign) {
+                                        Modifier.clickable {
+                                            when {
+                                                current != null -> {
+                                                    vm.scan.selected = current.id
+                                                    vm.page = Page.Details
+                                                }
+
+                                                rfid -> vm.assign(b, null)
+
+                                                else -> choose = if (choose == b.id) null else b.id
+                                            }
+                                        }
+                                    } else {
+                                        Modifier
                                     }
+                                ).padding(10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(tr("Platz ", "Slot ") + (b.index + 1) + if (b.active) tr(" · Aktiv", " · Active") else "", style = MaterialTheme.typography.labelLarge, color = if (b.active) AccentSoft else OnPanel)
+                                if (b.occupied()) {
+                                    val level = current?.let { if (it.initial > 0) (it.remaining / it.initial).toFloat() else 0f } ?: 1f
+                                    Reel(colors, Modifier.size(100.dp, 85.dp), level)
+                                    Text(listOfNotNull(b.report.material ?: product?.material, b.report.color ?: product?.color_name).joinToString(" "), style = MaterialTheme.typography.bodySmall, color = OnPanel)
+                                    if (current != null) {
+                                        val ratio = if (current.initial > 0) (current.remaining / current.initial).toFloat() else 0f
+                                        Text(current.label() + " · " + grams(current.remaining) + " g · " + (ratio * 100).roundToInt() + " %", style = MaterialTheme.typography.labelMedium, color = OnPanel)
+                                        Gauge(colors, ratio, OnPanelMuted)
+                                    } else if (assign) {
+                                        Text(if (rfid) tr("RFID-Spule anlegen", "Add RFID spool") else tr("Spule zuordnen", "Assign spool"), color = AccentSoft, style = MaterialTheme.typography.labelLarge)
+                                    }
+                                } else {
+                                    Box(Modifier.fillMaxWidth().heightIn(min = if (u.slots.size > 1) 124.dp else 36.dp).border(1.dp, SlotEdge, ControlShape).padding(6.dp), contentAlignment = Alignment.Center) { Text(tr("Leer", "Empty"), color = OnPanelMuted) }
                                 }
+                            }
+                        }
+                    }
+                    pair.firstOrNull { it.id == choose && it.spool == null && it.occupied() && it.report.uuid.isNullOrEmpty() && vm.writable && vm.online && p.status == "online" }?.let { b ->
+                        val items = data.spools.filter { it.id > 0 && it.slot_id == null && it.status != "archived" && it.status != "empty" }.sortedByDescending { data.product(it.product_id)?.material == b.report.material }
+                        if (items.isEmpty()) Text(tr("Keine verfügbare Spule", "No available spool"))
+                        items.forEach { s ->
+                            ReelCard(data, s) {
+                                choose = null
+                                vm.assign(b, s.id)
                             }
                         }
                     }
@@ -285,7 +408,7 @@ fun grams(value: Double): String {
 fun Alerts(vm: StockViewModel) {
     val data = vm.stock
     Heading(tr("Warnungen", "Alerts") + " · " + data.alerts())
-    if (data.alerts() == 0) Text(tr("Keine Warnungen", "No alerts"))
+    if (data.alerts() == 0) Section { Text(tr("Keine Warnungen", "No alerts")) }
     data.overview.short.forEach { job ->
         val spools = job.items.joinToString("; ") { item ->
             val spool = data.spools.find { it.id == item.spool_id }
@@ -299,7 +422,7 @@ fun Alerts(vm: StockViewModel) {
         if (s.id in data.overview.low) issues.add(tr("Fast leer", "Low weight"))
         if (s.id in data.overview.dry) issues.add(tr("Trocknung prüfen", "Check drying"))
         if (issues.isNotEmpty()) {
-            Text(issues.joinToString(" · "))
+            Text(issues.joinToString(" · "), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             ReelCard(data, s) {
                 vm.scan.selected = s.id
                 vm.page = Page.Details

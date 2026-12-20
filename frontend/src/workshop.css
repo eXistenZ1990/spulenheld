@@ -1,0 +1,578 @@
+/* Inventory and equipment share the same illustrated filament and gauge. */
+h1 small,
+.material-key,
+.serial,
+.storage b,
+.connection,
+.unit-head span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  letter-spacing: 0;
+  font-weight: 650;
+  line-height: 1.45;
+  padding: 5px 10px;
+  background: var(--soft);
+  color: var(--muted);
+}
+h1 small {
+  vertical-align: middle;
+  margin-left: 5px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-size: 1rem;
+}
+.inventory-tools {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.inventory-tools .grow {
+  flex-basis: 190px;
+}
+.inventory-tools select {
+  width: auto;
+  max-width: 45%;
+  padding-right: 25px;
+}
+.inventory-tools .segmented {
+  background: var(--line);
+  flex-wrap: nowrap;
+}
+.inventory-tools button {
+  height: 38px;
+}
+.inventory-tools button[aria-pressed="true"] {
+  color: var(--accent);
+}
+input:not([type="checkbox"], [type="radio"]),
+select,
+textarea {
+  border-color: color-mix(in srgb, var(--line), var(--muted) 24%);
+}
+main :is(input, textarea, select):focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--orange) 27%, transparent);
+  border-color: var(--accent);
+}
+main :is(.editor, .detail) {
+  padding: clamp(18px, 3vw, 34px);
+}
+main :is(.editor, .detail) details,
+.detail dl > div,
+.editor fieldset:not(.modes) {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.detail dd {
+  font-weight: 600;
+}
+.detail .summary-arrow {
+  display: none;
+}
+.category-mark,
+.dashboard article h2 > svg {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--orange) 12%, var(--panel));
+  border-radius: 11px;
+  width: 42px;
+  height: 42px;
+}
+.dashboard article h2 > svg {
+  padding: 8px;
+  width: 36px;
+  height: 36px;
+}
+.dashboard article h2 {
+  margin-bottom: 3px;
+}
+.dashboard article > .line {
+  padding-block: 10px;
+}
+.dashboard article > details,
+.device > section:has(.jobs) {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.dashboard article > details summary {
+  font-weight: 650;
+}
+.costs .metrics .panel {
+  border-top: 3px solid var(--orange);
+}
+.costs .metrics svg {
+  color: var(--accent);
+}
+.costs .metrics .panel:first-child svg {
+  color: var(--orange);
+}
+.blank {
+  background:
+    radial-gradient(var(--line) 0.7px, transparent 0.9px) center/18px 18px,
+    var(--panel);
+  padding-block: 44px;
+  text-align: center;
+}
+.blank .hero-spool,
+.printer-art {
+  width: 190px;
+  filter: drop-shadow(0 10px 10px #0002);
+}
+.printer-art,
+.machine-head .model-picture.empty {
+  background: url("./printer.webp") center/contain no-repeat;
+  aspect-ratio: 1;
+}
+.machine-head .model-picture.empty svg {
+  display: none;
+}
+.tiles {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 284px), 1fr));
+  gap: 18px;
+}
+.tiles > a {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 354px;
+}
+.tiles .summary-arrow {
+  display: none;
+}
+.material-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.material-art {
+  display: grid;
+  place-items: center;
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(
+        color-mix(in srgb, var(--muted) 19%, transparent) 0.8px,
+        transparent 1px
+      )
+      center/15px 15px,
+    linear-gradient(145deg, var(--soft), var(--bg));
+}
+.material-art .filament {
+  width: 185px;
+  margin: 17px auto 9px;
+}
+.filament {
+  display: block;
+  filter: drop-shadow(1px 9px 5px #0003);
+}
+.material-key,
+.serial {
+  position: absolute;
+  top: 14px;
+  font:
+    700 0.75rem "DM Sans Variable",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+.material-key {
+  left: 14px;
+  background: #242528;
+  color: white;
+  max-width: 40%;
+  z-index: 1;
+}
+.serial {
+  right: 14px;
+  background: var(--panel);
+  color: var(--text);
+}
+.material-info {
+  padding: 19px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.material-title,
+.weight,
+.storage,
+.storage span,
+.unit-head,
+.machine-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.material-title,
+.weight,
+.storage {
+  justify-content: space-between;
+}
+.material-title {
+  font:
+    750 1.08rem/1.35 "Manrope Variable",
+    sans-serif;
+  letter-spacing: -0.025em;
+}
+.material-title svg,
+.summary-arrow {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.material-info p {
+  font-size: 0.84rem;
+  margin: 5px 0 16px;
+}
+.weight {
+  margin-top: auto;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+.weight strong {
+  font-size: 1.16rem;
+}
+.weight-track {
+  display: block;
+  height: 8px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--line);
+  margin-top: 7px;
+}
+.weight-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px #0002;
+}
+.storage {
+  margin-top: 15px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.storage span {
+  gap: 5px;
+}
+.storage svg {
+  flex: none;
+}
+.storage b {
+  padding: 4px 8px;
+  flex-shrink: 0;
+  max-width: 45%;
+}
+.material-info p + .storage {
+  margin-top: auto;
+}
+.rows .material-card,
+.detail .material-card {
+  flex-direction: row;
+  align-items: center;
+}
+.rows .material-art,
+.detail .material-art {
+  width: 25%;
+  border-radius: 14px;
+  margin: 14px 0 14px 14px;
+}
+.rows .material-art {
+  background: none;
+  margin: 0;
+  width: 150px;
+}
+.rows .filament {
+  width: 94px;
+  margin: 0;
+}
+.rows .material-key,
+.detail .material-key {
+  display: none;
+}
+.rows .serial,
+.detail .serial {
+  position: static;
+  background: none;
+}
+.rows .material-info {
+  padding: 15px 20px 15px 0;
+}
+.rows .material-info p {
+  margin-bottom: 6px;
+}
+.rows .storage {
+  margin-top: 8px;
+}
+.detail .material-card {
+  background: var(--bg);
+  border-radius: 15px;
+}
+.detail .material-art {
+  margin: 0;
+  width: 33%;
+}
+.detail .filament {
+  width: min(90%, 205px);
+}
+.machine-head {
+  gap: 16px;
+  flex-wrap: wrap;
+  background:
+    radial-gradient(#ffffff16 0.8px, transparent 1px) center/17px 17px,
+    linear-gradient(115deg, #353639, #191a1d 60%);
+  color: white;
+  padding: 22px clamp(14px, 3vw, 30px);
+}
+/* A thin light edge separates dark printers that fill the frame from the graphite. */
+.machine-head img.model-picture {
+  background: radial-gradient(closest-side, #ffffff35, transparent);
+  filter: drop-shadow(0 0 1px #ffffffb3) drop-shadow(0 0 6px #ffffff33)
+    drop-shadow(0 5px 5px #0004);
+}
+.machine-head h2 {
+  font-size: 1.55rem;
+  letter-spacing: -0.035em;
+}
+.machine-head p {
+  color: #ced0d5;
+  font-size: 0.9rem;
+}
+.machine-head .grow {
+  min-width: 0;
+  flex-basis: 160px;
+}
+.machine-head button {
+  background: #ffffff10;
+  border: 1px solid #ffffff33;
+  color: white;
+}
+.machine-head button:hover {
+  background: #ffffff26;
+}
+.connection {
+  background: #414246;
+  color: white;
+}
+.connection.online {
+  background: #193e35;
+  color: #85f3bd;
+}
+.device {
+  --pad: clamp(14px, 3vw, 30px);
+  padding-top: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.device .machine-head {
+  margin-inline: calc(-1 * var(--pad));
+}
+.unit-head {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.unit-head > svg,
+.unit-head span svg {
+  color: var(--accent);
+}
+.unit-head span {
+  color: var(--text);
+}
+.bays {
+  padding: 10px;
+  gap: 9px;
+}
+.bay {
+  background: linear-gradient(155deg, #36373b, #252629);
+  padding: 14px 7px;
+  gap: 6px;
+}
+.bay .filament,
+.vacancy {
+  width: min(86%, 135px);
+  aspect-ratio: 200/170;
+}
+.vacancy {
+  border-radius: 14px;
+  border: 1px dashed #737479;
+  background: repeating-linear-gradient(
+    130deg,
+    transparent 0 6px,
+    #ffffff05 6px 8px
+  );
+}
+.bay strong {
+  font-size: 0.89rem;
+}
+.bay > span:not(.vacancy) {
+  color: #d8d8dd;
+}
+.bay .weight-track {
+  background: #55565b;
+  height: 5px;
+}
+.bay.current {
+  background: linear-gradient(155deg, #49362d, #242427);
+}
+.bay.chosen {
+  box-shadow: inset 0 0 0 1px white;
+}
+.bays:has(> :only-child) :is(.filament, .vacancy) {
+  width: 54px;
+}
+.bays:has(> :only-child) .bay {
+  gap: 12px;
+}
+@media (min-width: 1000px) {
+  .rows .material-info {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(150px, 26%);
+    gap: 4px 32px;
+    align-items: center;
+  }
+  .rows .weight {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .rows .storage {
+    grid-column: 1/-1;
+  }
+  .rows .material-title svg {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tiles a,
+  .filament {
+    transition:
+      transform 0.23s ease,
+      box-shadow 0.23s ease;
+  }
+  .tiles a:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 10px 28px #10111412;
+  }
+  .tiles a:hover .filament,
+  .bay:not(:disabled):hover .filament {
+    transform: translateY(-3px) rotate(-5deg);
+  }
+}
+@media (max-width: 950px) {
+  .machine-head {
+    gap: 10px;
+  }
+  .machine-head .model-picture {
+    max-width: 78px;
+    max-height: 78px;
+  }
+  .machine-head h2 {
+    font-size: 1.24rem;
+  }
+}
+@media (max-width: 600px) {
+  .inventory-tools .grow {
+    flex-basis: 100%;
+  }
+  .inventory-tools select {
+    flex: 1;
+    max-width: calc(100% - 104px);
+  }
+  .inventory-tools .segmented {
+    margin-left: auto;
+  }
+  .rows .material-art {
+    width: 92px;
+  }
+  .rows .filament {
+    width: 76px;
+  }
+  .rows .material-info,
+  .detail .material-info {
+    padding: 12px;
+  }
+  .detail .material-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .detail .material-art {
+    width: 100%;
+  }
+  .material-art .filament {
+    width: 158px;
+  }
+  .machine-head .grow {
+    flex-basis: calc(100% - 94px);
+  }
+  .machine-head button {
+    padding-inline: 9px;
+    font-size: 0.81rem;
+  }
+  .machine-head button svg {
+    display: none;
+  }
+  .unit-head {
+    gap: 6px;
+  }
+  .unit-head span {
+    padding: 5px;
+  }
+  .bays {
+    gap: 6px;
+    padding: 7px;
+  }
+  .bay .filament,
+  .vacancy {
+    width: min(88%, 105px);
+  }
+}
+
+.costs .metrics .panel:first-child small {
+  color: #ebebec;
+}
+.detail .material-title svg {
+  display: none;
+}
+.category-total,
+.category-total span {
+  display: flex;
+  align-items: center;
+}
+.category-total {
+  gap: 10px;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.category-total i {
+  width: 23px;
+  height: 23px;
+  border: 2px solid var(--panel);
+  box-shadow: inset 0 0 0 1px #0002;
+  border-radius: 50%;
+  margin-left: -5px;
+}
+.summary .category-total {
+  padding-left: 6px;
+}
+.detail section > h2 {
+  margin-bottom: 10px;
+}
+.detail section {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.tile:not(:disabled):hover,
+.mode.chosen {
+  background: color-mix(in srgb, var(--orange) 6%, var(--panel));
+}
+@media (max-width: 540px) {
+  .rows .summary {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .rows .summary .category-total {
+    grid-column: 2;
+    padding-left: 4px;
+  }
+  .rows .summary-arrow {
+    grid-area: 1/3;
+  }
+}

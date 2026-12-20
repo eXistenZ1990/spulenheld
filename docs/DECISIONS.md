@@ -40,7 +40,7 @@
 - Notifications are deduplicated by alert key across restarts in the database. One message per check and channel lists all new alerts to avoid bursts. Delivery is tracked per channel, so a channel that failed gets the alerts on the next check. Webhook targets are admin-controlled; there is no private-network blocklist because self-hosted targets such as ntfy or Home Assistant usually live in the LAN.
 - SMTP and MQTT output settings come from the environment, not the UI, so their credentials never pass through the browser or backups.
 - Home Assistant output is publish-only and opt-in. Sensors use retained messages so Home Assistant restarts keep values.
-- Accessibility is checked with axe-core for WCAG 2.1 A/AA on nine pages in light and dark mode in a disposable demo; the language toggle name now includes its visible text. Manual screenshots come from the same test to stay current.
+- Accessibility is checked with axe-core for WCAG 2.1 A/AA on nine pages with both system color preferences in a disposable demo; the language toggle name now includes its visible text. Manual screenshots come from the same test to stay current.
 
 ## Connection modes
 
@@ -157,3 +157,19 @@
 
 - The catalog picker waits for the initial import so a query against an empty mirror cannot leave a cached empty result after the import.
 - The demo simulator reports readiness through its MQTT connection and first report. The web application's HTTP health check only applies to the web container.
+
+## Visual identity
+
+Use orange on graphite for the spool mark and primary actions. Web and Android use a fixed dark palette from launch so transparent catalog photos always sit on graphite. System preferences and the former web theme switch no longer change the surface. Bundle fonts and artwork locally for offline use and ship illustrations as WebP at no more than twice their largest display size. The illustrative reel is decorative and independent of inventory, printer status and actual filament colors, so it carries no invented material or color labels. Colors come from theme tokens rather than literals in components.
+
+## Inventory and printer display
+
+Default spools and products to cards. Keep list mode for large collections and combine material filtering with text search. Show numeric weights and percentages alongside the color gauges. The spool drawing empties with the remaining weight: the winding radius follows the filament volume (square root of the ring area) down to the bare core, so half a spool still looks more than half wound, as a real one does. The flange windows show filament only while the winding reaches them. Products and AMS slots without a measured level are drawn full. Prefer printer-reported color and material, falling back to product data for manually assigned slots. Only unassigned slots without a report appear vacant.
+
+## Android design
+
+Follow the system light or dark setting with a fixed graphite and orange palette so wallpaper colors do not change the visual identity. Use native Compose controls and Canvas for the inventory and AMS. Keep status and weight readable as text alongside color. Use the same authenticated catalog covers as the web UI. The bundled printer illustration is the fallback for absent, unavailable or invalid images. Prefer explicit catalog selection, device code and full model name over short names. Only accept a short name if it identifies one catalog entry.
+
+## Printer picture transparency
+
+Preserve the PNG alpha channel in the web and Android interfaces. Let the card show through and use a soft radial highlight on graphite. A thin light edge around the picture keeps dark printers that fill the frame visible. Keep white printer parts intact by leaving the source colors unchanged.

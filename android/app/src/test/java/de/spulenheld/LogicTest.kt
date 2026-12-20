@@ -6,6 +6,17 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class LogicTest {
+    @Test
+    fun `spool winding shrinks with the filament volume down to the core`() {
+        assertEquals(FULL_RADIUS, windingRadius(1f), 0.001f)
+        assertEquals(CORE_RADIUS, windingRadius(0f), 0.001f)
+        assertEquals(FULL_RADIUS, windingRadius(1.4f), 0.001f)
+        assertEquals(CORE_RADIUS, windingRadius(-0.2f), 0.001f)
+        assertEquals(FULL_RADIUS, windingRadius(Float.NaN), 0.001f)
+        val half = windingRadius(0.5f)
+        assert(half > (FULL_RADIUS + CORE_RADIUS) / 2 && half < FULL_RADIUS)
+    }
+
     private val base = "https://spulen.example"
     private val stock =
         Stock(

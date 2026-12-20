@@ -378,4 +378,13 @@ def match(db: Session, printer: m.Printer) -> tuple[int, str] | None:
         .order_by(m.PrinterModel.id)
         .limit(1)
     ).first()
-    return (found.id, found.ref) if found else None
+    if found:
+        return found.id, found.ref
+    # Older profiles may store only the short model name (e.g. P1S).
+    # Never choose between manufacturers sharing that name.
+    matches = db.execute(
+        columns.where(
+            func.lower(m.PrinterModel.name) == printer.model.strip().lower()
+        ).limit(2)
+    ).all()
+    return (matches[0].id, matches[0].ref) if len(matches) == 1 else None
