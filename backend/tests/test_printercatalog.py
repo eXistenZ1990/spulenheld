@@ -70,7 +70,27 @@ def library(monkeypatch):
         return answer if isinstance(answer, bytes) else json.dumps(answer).encode()
 
     monkeypatch.setenv("PRINTER_CATALOG_REPO", REPO)
+    monkeypatch.setenv("PRINTER_CATALOG_BAMBU_REPO", "")
     monkeypatch.setattr(cs, "fetch_bytes", fake)
+    return files, calls
+
+
+STUDIO = "bambu/studio@master"
+
+
+def studio_raw(path):
+    return ps.raw_url(STUDIO, path)
+
+
+@pytest.fixture
+def studio(library, monkeypatch):
+    """Bambu Studio lists the P1S too and a P3C the main library lacks."""
+    files, calls = library
+    files[studio_raw("BBL.json")] = vendor("Bambulab", "Bambu Lab P1S", "Bambu Lab P3C")
+    files[studio_raw("BBL/machine/Bambu Lab P1S.json")] = {"model_id": "WRONG"}
+    files[studio_raw("BBL/machine/Bambu Lab P3C.json")] = {"model_id": "N11"}
+    files[studio_raw("BBL/Bambu Lab P3C_cover.png")] = PNG
+    monkeypatch.setenv("PRINTER_CATALOG_BAMBU_REPO", STUDIO)
     return files, calls
 
 
@@ -99,6 +119,94 @@ def test_repo_setting(monkeypatch):
     monkeypatch.setenv("PRINTER_CATALOG_REPO", "../evil")
     assert ps.repo() == ""
     assert ps.raw_url(REPO, "BBL/A b.png").endswith("/profiles/BBL/A%20b.png")
+    monkeypatch.delenv("PRINTER_CATALOG_BAMBU_REPO", raising=False)
+    assert ps.bambu_repo() == ps.DEFAULT_BAMBU_REPO
+    monkeypatch.setenv("PRINTER_CATALOG_BAMBU_REPO", "")
+    assert ps.bambu_repo() == ""
+    monkeypatch.setenv("PRINTER_CATALOG_BAMBU_REPO", "a/../b")
+    assert ps.bambu_repo() == ""
+
+
+def test_bambu_studio_adds_models_the_library_lacks(client, studio):
+    files, calls = studio
+    result = client.post("printer-catalog/sync").json()
+    found = {e["full_name"]: e for e in result["models"]}
+    p3c = found["Bambu Lab P3C"]
+    assert (p3c["manufacturer"], p3c["series"], p3c["name"]) == (
+        "Bambu Lab",
+        "P",
+        "P3C",
+    )
+    assert (p3c["model_id"], p3c["protocol"], p3c["ref"]) == (
+        "N11",
+        "bambu",
+        "BBL/Bambu Lab P3C",
+    )
+    # Models the main library has keep its data; their files are not loaded.
+    assert found["Bambu Lab P1S"]["model_id"] == "C12"
+    assert studio_raw("BBL/machine/Bambu Lab P1S.json") not in calls
+    names = [s["name"] for s in result["sources"]]
+    assert names == ["acme/profiles", "bambu/studio"]
+    assert result["sources"][1]["status"] == "ok"
+    assert [s["count"] for s in result["sources"]] == [5, 1]
+    # Its picture comes from Bambu Studio when the main library has none.
+    image = client.get(f"printer-catalog/{p3c['id']}/image")
+    assert image.content == PNG
+    # Once the main library lists the model, the row and its link stay.
+    files[raw("BBL.json")] = vendor("Bambulab", "Bambu Lab P1S", "Bambu Lab P3C")
+    files[raw("BBL/machine/Bambu Lab P3C.json")] = {"model_id": "N11"}
+    after = models_after_sync(client)
+    assert after["Bambu Lab P3C"]["id"] == p3c["id"]
+    assert [s["status"] for s in client.get("printer-catalog").json()["sources"]] == [
+        "error",  # Broken.json
+        "ok",
+    ]
+
+
+def test_failing_bambu_studio_keeps_its_models(client, studio):
+    files, _ = studio
+    p3c = models_after_sync(client)["Bambu Lab P3C"]
+    files[studio_raw("BBL.json")] = ValueError("rate limited")
+    files[raw("BBL.json")] = vendor("Bambulab", "Bambu Lab P1S", "Bambu Lab P2S")
+    result = client.post("printer-catalog/sync").json()
+    found = {e["full_name"]: e for e in result["models"]}
+    assert found["Bambu Lab P3C"]["id"] == p3c["id"]
+    # New models still arrive; dropped ones wait for both sources.
+    assert "Bambu Lab P2S" in found and "Bambu Lab X1 Carbon" in found
+    source = result["sources"][1]
+    assert source["status"] == "error" and source["message"] == "rate limited"
+    # The kept P3C still counts for Bambu Studio, not the main library.
+    assert [s["count"] for s in result["sources"]] == [len(found) - 1, 1]
+
+
+def test_pictures_fall_back_to_bambu_studio_for_bambu_only(studio):
+    _, calls = studio
+    assert ps.cover(REPO, "BBL", "Bambu Lab P3C") == PNG
+    assert ps.cover(REPO, "BBL", "Bambu Lab H3C") is None  # neither has one
+    calls.clear()
+    assert ps.cover(REPO, "Prusa", "Prusa CORE One") is None
+    assert not [c for c in calls if c.startswith(studio_raw(""))]
+
+
+def test_bambu_studio_waits_for_a_failed_bambu_index(client, studio):
+    files, calls = studio
+    models_after_sync(client)
+    files[raw("BBL.json")] = ValueError("down")
+    calls.clear()
+    found = models_after_sync(client)
+    assert {"Bambu Lab P1S", "Bambu Lab P3C"} <= set(found)
+    assert not [c for c in calls if c.startswith(studio_raw(""))]
+
+
+def test_disabled_bambu_studio_drops_its_source(client, studio, monkeypatch):
+    _, calls = studio
+    models_after_sync(client)
+    monkeypatch.setenv("PRINTER_CATALOG_BAMBU_REPO", "")
+    calls.clear()
+    result = client.post("printer-catalog/sync").json()
+    assert "Bambu Lab P3C" not in {e["full_name"] for e in result["models"]}
+    assert [s["name"] for s in result["sources"]] == ["acme/profiles"]
+    assert not [c for c in calls if c.startswith(studio_raw(""))]
 
 
 def test_sync_lists_manufacturers_series_and_models(client, library):

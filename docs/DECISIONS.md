@@ -76,6 +76,8 @@
 ## Printer catalog
 
 - There is no open printer database comparable to the Open Filament Database. The OrcaSlicer profile library lists about 450 FDM printers of about 70 manufacturers, is maintained by vendors and community, carries a cover picture for each model and, for Bambu Lab, the device code discovery reports. PrusaSlicer and Cura profiles were considered: PrusaSlicer covers fewer vendors, Cura has no pictures.
+- Bambu Studio supplements the Bambu Lab models: OrcaSlicer takes new Bambu models weeks after Bambu Studio (in December 2026 the P3C and H3C were missing). Bambu Studio only adds models OrcaSlicer lacks, so OrcaSlicer stays the one source for data both list, and a model moves to OrcaSlicer without a new reference. It is AGPL-3.0 like OrcaSlicer and uses the same profile layout. Fetching it for every vendor was rejected: it lists Bambu Lab only.
+- Bambu Studio has its own source row. Its failures are retried at the regular interval, not after the shorter failure pause, which only watches the main library; until it recovers, Bambu models OrcaSlicer dropped stay listed, since they cannot be told apart from models only Bambu Studio lists.
 - The library is AGPL-3.0. Spulenheld does not bundle its data or pictures; each installation downloads them from GitHub and the UI credits the source and license.
 - Pictures are fetched on first view and kept in the database instead of loading every picture on refresh (about 15 MB) or letting browsers load them from GitHub, which would leak which models a user looks at and break offline use.
 - The whole list is sent to the client at once: a few hundred rows, so grouping and search stay instant and need no further endpoints.

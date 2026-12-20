@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Printer, Radio, Search } from "lucide-react";
 import { api, t } from "./data";
@@ -19,9 +19,11 @@ export type PrinterModel = {
 };
 export type PrinterCatalog = {
   enabled: boolean;
-  sources: { synced: number | null; status: string }[];
+  sources: CatalogSource[];
   models: PrinterModel[];
 };
+/** A profile library as `owner/repo`, e.g. OrcaSlicer/OrcaSlicer. */
+type CatalogSource = { name?: string; synced: number | null; status: string };
 type Maker = { name: string; count: number; connectable: boolean };
 type Series = { name: string; count: number; first: PrinterModel };
 
@@ -30,7 +32,7 @@ const MAX_MATCHES = 60;
 // While the first download runs the catalog is empty; check again shortly.
 const EMPTY_POLL_MS = 15000;
 const HOUR_MS = 3600000;
-const SOURCE_URL = "https://github.com/OrcaSlicer/OrcaSlicer";
+const DEFAULT_SOURCE = "OrcaSlicer/OrcaSlicer";
 
 export const printerCatalogQuery = {
   queryKey: ["printer-catalog"],
@@ -144,6 +146,12 @@ export function ModelPicture({
   );
 }
 
+/** The libraries the models come from; older servers send no names. */
+function sourceNames(sources: CatalogSource[]): string[] {
+  const named = sources.flatMap((s) => (s.name ? [s.name] : []));
+  return named.length > 0 ? named : [DEFAULT_SOURCE];
+}
+
 function Credit({ catalog }: { catalog: PrinterCatalog }) {
   const client = useQueryClient();
   const sync = useMutation({
@@ -154,14 +162,24 @@ function Credit({ catalog }: { catalog: PrinterCatalog }) {
   const lang = document.documentElement.lang || undefined;
   const synced = Math.max(0, ...catalog.sources.map((s) => s.synced ?? 0));
   const failed = catalog.sources.some((s) => s.status === "error");
+  const names = sourceNames(catalog.sources);
   return (
     <div className="catalog-credit">
       <span>
         {catalog.models.length.toLocaleString(lang)} {t("printerCatalogCount")}{" "}
         · {t("printerCatalogSource")}:{" "}
-        <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">
-          OrcaSlicer
-        </a>{" "}
+        {names.map((name, i) => (
+          <Fragment key={name}>
+            {i > 0 && ", "}
+            <a
+              href={`https://github.com/${name}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {name.split("/")[1] ?? name}
+            </a>
+          </Fragment>
+        ))}{" "}
         (AGPL-3.0)
         {synced > 0 &&
           ` · ${t("catalogSynced")} ${new Date(synced * 1000).toLocaleDateString(lang)}`}

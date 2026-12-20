@@ -45,7 +45,9 @@ def summary(e: m.PrinterModel) -> dict:
 @router.get("/printer-catalog")
 def listing(db: DB, user: Viewer):
     """All models at once: a few hundred rows, grouped and searched client-side."""
-    sources = db.scalars(select(m.PrinterCatalogSource))
+    sources = db.scalars(
+        select(m.PrinterCatalogSource).order_by(m.PrinterCatalogSource.id)
+    )
     order = (
         func.lower(m.PrinterModel.manufacturer),
         func.lower(m.PrinterModel.series),

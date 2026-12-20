@@ -140,6 +140,29 @@ it("skips the series step for one series and searches all models", async () => {
   expect(screen.queryByRole("button", { name: /Prusa MK4S/ })).toBeNull();
 });
 
+it("credits every profile library the models come from", async () => {
+  const sources = [
+    { name: "OrcaSlicer/OrcaSlicer", synced: 1765650000, status: "ok" },
+    { name: "bambulab/BambuStudio", synced: 1765650000, status: "ok" },
+  ];
+  stub(() => ({ ...catalog, sources }));
+  show(<PrinterPicker onPick={vi.fn()} onManual={vi.fn()} />);
+  const studio = await screen.findByRole("link", { name: "BambuStudio" });
+  expect(studio.getAttribute("href")).toBe(
+    "https://github.com/bambulab/BambuStudio",
+  );
+  expect(screen.getByRole("link", { name: "OrcaSlicer" })).toBeTruthy();
+});
+
+it("credits OrcaSlicer when the server names no library", async () => {
+  stub(() => catalog);
+  show(<PrinterPicker onPick={vi.fn()} onManual={vi.fn()} />);
+  const orca = await screen.findByRole("link", { name: "OrcaSlicer" });
+  expect(orca.getAttribute("href")).toBe(
+    "https://github.com/OrcaSlicer/OrcaSlicer",
+  );
+});
+
 it("tells the user when the catalog is still empty", async () => {
   stub(() => ({ ...catalog, models: [] }));
   const onManual = vi.fn();

@@ -34,6 +34,8 @@ services:
       CATALOG_URLS: ${CATALOG_URLS-https://api.openfilamentdatabase.org/spoolman/filaments.json,https://donkie.github.io/SpoolmanDB/filaments.json}
       # Printer models and pictures from the OrcaSlicer profiles (owner/repo@branch); empty disables.
       PRINTER_CATALOG_REPO: ${PRINTER_CATALOG_REPO-OrcaSlicer/OrcaSlicer@main}
+      # Bambu Lab models OrcaSlicer does not list yet, from Bambu Studio; empty disables.
+      PRINTER_CATALOG_BAMBU_REPO: ${PRINTER_CATALOG_BAMBU_REPO-bambulab/BambuStudio@master}
     volumes:
       - data:/data
     restart: unless-stopped

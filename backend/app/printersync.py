@@ -5,6 +5,10 @@ The library keeps one `<vendor>.json` per manufacturer under
 to them as `<vendor>/<model>_cover.png`; they are downloaded on first view and
 kept in the database. Rows are upserted by `<vendor>/<model>` so printers keep
 their link across refreshes.
+
+Bambu Studio uses the same layout and lists new Bambu Lab models weeks before
+OrcaSlicer does. Its models the main library lacks are added under the same
+reference, so a printer keeps its link once OrcaSlicer lists the model too.
 """
 
 import json
@@ -16,6 +20,7 @@ import time
 import urllib.error
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import delete, func, insert, select, update
@@ -29,9 +34,11 @@ from .db import engine
 logger = logging.getLogger(__name__)
 
 DEFAULT_REPO = "OrcaSlicer/OrcaSlicer@main"
+DEFAULT_BAMBU_REPO = "bambulab/BambuStudio@master"
 REPO = re.compile(r"^[A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*(@[\w./-]+)?$")
+BAMBU = "BBL"
 # Vendors whose printers Spulenheld can connect to, and over which protocol.
-PROTOCOLS = {"BBL": "bambu", "Prusa": "prusalink"}
+PROTOCOLS = {BAMBU: "bambu", "Prusa": "prusalink"}
 CONNECTABLE = frozenset(PROTOCOLS)
 # Profile folders that hold no manufacturer of their own.
 SKIP = frozenset({"Custom", "OrcaArena", "OrcaFilamentLibrary", "blacklist"})
@@ -49,10 +56,20 @@ running = threading.Lock()
 attempted: float | None = None  # monotonic time of the last automatic attempt
 
 
+def setting(name: str, default: str) -> str:
+    """A valid `owner/name@branch` from the environment, else empty."""
+    raw = os.getenv(name, default).strip()
+    return raw if REPO.match(raw) and ".." not in raw else ""
+
+
 def repo() -> str:
     """Configured `owner/name@branch`; empty disables the printer catalog."""
-    raw = os.getenv("PRINTER_CATALOG_REPO", DEFAULT_REPO).strip()
-    return raw if REPO.match(raw) and ".." not in raw else ""
+    return setting("PRINTER_CATALOG_REPO", DEFAULT_REPO)
+
+
+def bambu_repo() -> str:
+    """The Bambu Studio repository; empty adds no Bambu models of its own."""
+    return setting("PRINTER_CATALOG_BAMBU_REPO", DEFAULT_BAMBU_REPO)
 
 
 def parts(configured: str) -> tuple[str, str]:
@@ -126,7 +143,10 @@ def safe(path: str) -> bool:
     return ".." not in path.split("/")
 
 
-def parse_vendor(configured: str, vendor: str, data: Any) -> list[dict]:
+def parse_vendor(
+    configured: str, vendor: str, data: Any, skip: frozenset[str] = frozenset()
+) -> list[dict]:
+    """Rows of a vendor index, leaving out the model names in skip."""
     if not isinstance(data, dict) or not isinstance(
         data.get("machine_model_list"), list
     ):
@@ -150,6 +170,8 @@ def parse_vendor(configured: str, vendor: str, data: Any) -> list[dict]:
     connectable = vendor in CONNECTABLE
     rows = []
     for full, sub_path in models.items():
+        if full in skip:
+            continue
         short = full[len(maker) :].strip() if full.startswith(maker + " ") else full
         code = (
             model_id(configured, vendor, sub_path)
@@ -207,6 +229,42 @@ def download(configured: str) -> tuple[dict[str, list[dict] | None], str]:
     return results, message[:300]
 
 
+@dataclass(frozen=True)
+class Supplement:
+    """Bambu Studio's models the main library lacks."""
+
+    configured: str
+    rows: list[dict] | None  # None when its index failed
+    message: str
+
+
+def supplement(primary: list[dict] | None) -> Supplement | None:
+    """None when disabled or when the main Bambu index failed.
+
+    After such a failure the stored Bambu models stay anyway, and without the
+    main list the missing models cannot be told apart.
+    """
+    configured = bambu_repo()
+    if not configured or primary is None:
+        return None
+    known = frozenset(r["full_name"] for r in primary)
+    try:
+        data = load(raw_url(configured, f"{BAMBU}.json"))
+        rows = parse_vendor(configured, BAMBU, data, skip=known)
+    except cs.FAILURES as exc:
+        logger.warning("Bambu Studio profiles failed: %s", exc)
+        return Supplement(configured, None, (str(exc) or type(exc).__name__)[:300])
+    return Supplement(configured, rows, "")
+
+
+def combine(
+    results: dict[str, list[dict] | None], extra: Supplement | None
+) -> dict[str, list[dict] | None]:
+    if extra is None or not extra.rows:
+        return results
+    return {**results, BAMBU: (results.get(BAMBU) or []) + extra.rows}
+
+
 COLUMNS = (
     "ref",
     "vendor",
@@ -227,11 +285,24 @@ def stored(db: Session) -> dict[str, dict]:
     return {r["ref"]: r for r in rows}
 
 
-def merge(old: dict[str, dict], results: dict[str, list[dict] | None]) -> list[dict]:
-    """New rows, keeping the previous rows of vendors whose index failed."""
+def merge(
+    old: dict[str, dict],
+    results: dict[str, list[dict] | None],
+    partial: frozenset[str] = frozenset(),
+) -> list[dict]:
+    """New rows, keeping the previous rows of vendors whose index failed.
+
+    For vendors in partial a second source failed: their previous rows stay
+    unless the new rows replace them.
+    """
     fresh = [r for rows in results.values() if rows for r in rows]
+    refs = {r["ref"] for r in fresh}
     failed = {v for v, rows in results.items() if rows is None}
-    kept = [{k: r[k] for k in COLUMNS} for r in old.values() if r["vendor"] in failed]
+    kept = [
+        {k: r[k] for k in COLUMNS}
+        for r in old.values()
+        if r["vendor"] in failed or (r["vendor"] in partial and r["ref"] not in refs)
+    ]
     return fresh + kept
 
 
@@ -270,13 +341,40 @@ def record(db: Session, url: str, message: str, count: int | None = None) -> Non
     if not message:
         row.synced = time.time()
     db.add(row)
-    db.execute(delete(m.PrinterCatalogSource).where(m.PrinterCatalogSource.url != url))
+    # Drop sources no longer configured.
+    current = {u for u in (repo(), bambu_repo()) if u} | {url}
+    db.execute(
+        delete(m.PrinterCatalogSource).where(m.PrinterCatalogSource.url.not_in(current))
+    )
 
 
-def write(db: Session, configured: str, rows: list[dict], message: str) -> None:
+def supplied(db: Session, extra: Supplement | None) -> int:
+    """How many of the rows Bambu Studio supplied: kept ones after a failure."""
+    if extra is None:
+        return 0
+    if extra.rows is not None:
+        return len(extra.rows)
+    count = db.scalar(
+        select(m.PrinterCatalogSource.count).filter_by(url=extra.configured)
+    )
+    return count or 0
+
+
+def write(
+    db: Session,
+    configured: str,
+    rows: list[dict],
+    message: str,
+    extra: Supplement | None = None,
+) -> None:
     try:
         store(db, stored(db), rows)
-        record(db, configured, message, len(rows))
+        studio = supplied(db, extra)
+        record(db, configured, message, len(rows) - studio)
+        if extra:
+            # A failed index keeps its stored rows and their count.
+            count = studio if extra.rows is not None else None
+            record(db, extra.configured, extra.message, count)
         db.commit()
     except SQLAlchemyError as exc:
         db.rollback()
@@ -310,13 +408,15 @@ def sync(db: Session, force: bool = False) -> bool:
         except cs.FAILURES as exc:
             logger.warning("printer catalog listing failed: %s", exc)
             return refuse(db, configured, (str(exc) or type(exc).__name__)[:300])
-        rows = merge(old, results)
+        extra = supplement(results.get(BAMBU, []))
+        partial = frozenset({BAMBU}) if extra and extra.rows is None else frozenset()
+        rows = merge(old, combine(results, extra), partial)
         if not rows:
             return refuse(db, configured, "no printer models")
         if not force and len(rows) < len(old) * cs.SHRINK_LIMIT:
             shrank = f"library shrank from {len(old)} to {len(rows)} models"
             return refuse(db, configured, shrank)
-        write(db, configured, rows, message)
+        write(db, configured, rows, message, extra)
         logger.info("printer catalog synced")
         return True
     finally:
@@ -348,8 +448,19 @@ def loop(stop: threading.Event) -> None:
 
 
 def cover(configured: str, vendor: str, full_name: str) -> bytes | None:
-    """The PNG cover picture, or None when the library has none."""
-    url = raw_url(configured, f"{vendor}/{full_name}_cover.png")
+    """The PNG cover picture, or None when no library has one.
+
+    Bambu models only Bambu Studio lists have their picture there.
+    """
+    path = f"{vendor}/{full_name}_cover.png"
+    data = picture(raw_url(configured, path))
+    studio = bambu_repo()
+    if data is None and vendor == BAMBU and studio:
+        data = picture(raw_url(studio, path))
+    return data
+
+
+def picture(url: str) -> bytes | None:
     with IMAGE_DOWNLOADS:
         try:
             data = cs.fetch_bytes(url, IMAGE_BYTES)
