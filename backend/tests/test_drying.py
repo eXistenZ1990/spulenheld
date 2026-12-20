@@ -49,6 +49,12 @@ def exposed(sid, hours=None):
         ("PCTG", 30),
         ("PC-ABS", 5),
         ("PA6-GF", 5),
+        ("PPA-CF", 5),
+        ("Nylon", 5),
+        ("BVOH", 3),
+        ("PVB", 14),
+        ("TPE", 10),
+        ("PEBA 90A", 10),
         ("HIPS", 21),
         ("", 21),
     ],
@@ -128,7 +134,9 @@ def test_drying_resets_the_time_in_air(client):  # noqa: F811
     assert created.json()["dryer"] == "Box A"
     row = client.get(f"spools/{sid}").json()
     assert row["dried"] == "2026-02-01"
-    assert row["exposed_days"] == 0
+    # Back-dated: the hours since that date exceed the 500 counted, so the
+    # drying cannot add time in air (see the back-dated drying test).
+    assert row["exposed_days"] == round(500 / 24, 1)
     assert row["dry_limit_days"] == 30  # no deadlines stored: the general one
     # An older drying joins the history but changes neither date nor time.
     exposed(sid, 48.0)
@@ -463,3 +471,37 @@ def test_due_spools_carry_their_current_time_in_air(client):  # noqa: F811
     assert overview["exposure"] == [
         {"id": sid, "exposed_days": 30.0, "dry_limit_days": 30, "dry_due": True}
     ]
+
+
+def test_a_back_dated_drying_counts_the_time_since_its_date(client):  # noqa: F811
+    pid = product(client)
+    two_days = (TODAY - dt.timedelta(days=2)).isoformat()
+    row = spool(client, pid, opened="2026-01-01", price=25.0)
+    exposed(row["id"], 500.0)
+    assert client.post(
+        f"spools/{row['id']}/dryings", json={"date": two_days}
+    ).is_success
+    # Like the same date entered in the spool form: the hours since that date.
+    via_api = client.get(f"spools/{row['id']}").json()["exposed_days"]
+    assert 2 <= via_api < 3
+    form = spool(client, pid, opened="2026-01-01")
+    exposed(form["id"], 500.0)
+    body = {k: form[k] for k in ("product_id", "initial", "remaining", "tare")}
+    edited = client.put(
+        f"spools/{form['id']}", json=body | {"opened": "2026-01-01", "dried": two_days}
+    )
+    assert edited.json()["exposed_days"] == via_api
+    # A drying today has just finished.
+    assert client.post(f"spools/{row['id']}/dryings", json={}).is_success
+    assert client.get(f"spools/{row['id']}").json()["exposed_days"] == 0
+    # A back-dated drying never adds time beyond what was counted.
+    exposed(row["id"], 5.0)
+    week = (TODAY - dt.timedelta(days=7)).isoformat()
+    other = spool(client, pid, opened="2026-01-01")["id"]
+    exposed(other, 5.0)
+    assert client.post(f"spools/{other}/dryings", json={"date": week}).is_success
+    assert exposed(other) == 5.0
+    # The event locks the price per gram like other events do.
+    events = client.get(f"spools/{row['id']}/events").json()
+    dried = [e for e in events if e["kind"] == "dried"]
+    assert dried and all(e["data"]["price"] == 0.025 for e in dried)

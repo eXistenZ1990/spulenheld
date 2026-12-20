@@ -38,9 +38,13 @@ import {
 } from "lucide-react";
 import {
   api,
+  EXPIRED,
   t,
   fields,
   sections,
+  inStock,
+  safeImage,
+  within,
   lookup,
   place,
   title,
@@ -115,6 +119,52 @@ function Settings() {
       >
         {i18n.language.toUpperCase()}
       </Button>
+    </div>
+  );
+}
+/** Asks for the password again over the current page, so forms keep their input. */
+function Relogin({ username, done }: { username: string; done: () => void }) {
+  const client = useQueryClient();
+  const auth = useMutation({
+    mutationFn: (password: string) =>
+      api("login", "POST", { username, password }),
+    onSuccess: async () => {
+      done();
+      await client.invalidateQueries();
+    },
+  });
+  return (
+    <div className="relogin" role="dialog" aria-modal="true">
+      <form
+        className="panel grid gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          auth.mutate(String(new FormData(e.currentTarget).get("password")));
+        }}
+      >
+        <p>{t("expired")}</p>
+        <label>
+          {t("password")} · {username}
+          <input
+            type="password"
+            name="password"
+            required
+            autoFocus
+            autoComplete="current-password"
+          />
+        </label>
+        {auth.error && <p role="alert">{auth.error.message}</p>}
+        <div className="flex gap-2 flex-wrap">
+          <Button disabled={auth.isPending}>{t("login")}</Button>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => window.location.reload()}
+          >
+            {t("logout")}
+          </Button>
+        </div>
+      </form>
     </div>
   );
 }
@@ -262,10 +312,14 @@ function Summary({ data, k, r }: { data: Inventory; k: Section; r: Row }) {
       </div>
     );
   }
+  // Spools on shelves inside this place count too.
+  const inside = k === "locations" ? within(data, r.id) : new Set<number>();
   const related =
     k === "brands"
       ? data.products.filter((x) => x.brand_id === r.id)
-      : data.spools.filter((x) => x.location_id === r.id && !x.slot_id);
+      : data.spools.filter(
+          (x) => !x.slot_id && inside.has(Number(x.location_id)),
+        );
   const count = related.length;
   return (
     <div className="summary">
@@ -318,6 +372,8 @@ function Page({
     client = useQueryClient();
   const [q, search] = useState(""),
     [material, setMaterial] = useState(""),
+    // Spools default to what is in stock; archived and empty ones stay reachable.
+    [status, setStatus] = useState("stock"),
     [grid, toggle] = useState(() =>
       localStorage["layout-" + k]
         ? localStorage["layout-" + k] === "grid"
@@ -367,7 +423,14 @@ function Page({
               </Button>
             </div>
           ) : (
-            <Editor data={data} row={row} k={k} copy={action === "copy"} />
+            <Editor
+              // A new key per record and action starts the form afresh.
+              key={k + "/" + id + "/" + action}
+              data={data}
+              row={row}
+              k={k}
+              copy={action === "copy"}
+            />
           )
         ) : (
           row && (
@@ -426,19 +489,29 @@ function Page({
                     <div key={key}>
                       <dt>{fieldLabel(key)}</dt>
                       <dd>
-                        {key === "product_id"
-                          ? title(data, k, row)
-                          : key === "brand_id"
-                            ? lookup(data, "brands", row[key])?.name
-                            : ["location_id", "parent_id"].includes(key)
-                              ? place(data, row[key])
-                              : key === "status"
-                                ? t(String(row[key]))
-                                : typeof row[key] === "boolean"
-                                  ? t(row[key] ? "yes" : "no")
-                                  : Array.isArray(row[key])
-                                    ? (row[key] as string[]).join(", ")
-                                    : String(row[key])}
+                        {key === "image_url" && safeImage(row[key]) ? (
+                          <img
+                            className="product-image"
+                            src={safeImage(row[key])}
+                            alt={title(data, k, row)}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : key === "product_id" ? (
+                          title(data, k, row)
+                        ) : key === "brand_id" ? (
+                          lookup(data, "brands", row[key])?.name
+                        ) : ["location_id", "parent_id"].includes(key) ? (
+                          place(data, row[key])
+                        ) : key === "status" ? (
+                          t(String(row[key]))
+                        ) : typeof row[key] === "boolean" ? (
+                          t(row[key] ? "yes" : "no")
+                        ) : Array.isArray(row[key]) ? (
+                          (row[key] as string[]).join(", ")
+                        ) : (
+                          String(row[key])
+                        )}
                       </dd>
                     </div>
                   ))}
@@ -469,6 +542,9 @@ function Page({
   const rows = data[k].filter(
     (r) =>
       (!material || productFor(r)?.material === material) &&
+      (k !== "spools" ||
+        !status ||
+        (status === "stock" ? inStock(r) : r.status === status)) &&
       [
         title(data, k, r),
         ...Object.values(r),
@@ -485,7 +561,7 @@ function Page({
     <>
       <div className="flex items-center justify-between flex-wrap gap-3">
         <h1>
-          {t(k)} <small>{data[k].length}</small>
+          {t(k)} <small>{rows.length}</small>
         </h1>
         {write && add}
       </div>
@@ -493,7 +569,9 @@ function Page({
         <p>
           {t("total")} ·{" "}
           {(
-            data.spools.reduce((n, r) => n + Number(r.remaining), 0) / 1000
+            data.spools
+              .filter(inStock)
+              .reduce((n, r) => n + Number(r.remaining), 0) / 1000
           ).toLocaleString(document.documentElement.lang)}{" "}
           kg
         </p>
@@ -521,6 +599,21 @@ function Page({
             ))}
           </select>
         )}
+        {k === "spools" && (
+          <select
+            aria-label={t("status")}
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+          >
+            <option value="stock">{t("inStockOnly")}</option>
+            <option value="">{t("allStatuses")}</option>
+            {["new", "active", "empty", "archived"].map((s) => (
+              <option key={s} value={s}>
+                {t(s)}
+              </option>
+            ))}
+          </select>
+        )}
         <div className="segmented">
           {[true, false].map((isGrid) => (
             <button
@@ -540,12 +633,12 @@ function Page({
       </div>
       {!rows.length ? (
         <div className="blank panel">
-          {!q && !material && k === "spools" ? (
+          {!q && !material && k === "spools" && !data.spools.length ? (
             <div className="hero-spool" />
           ) : (
             <Icon size={50} />
           )}
-          <h2>{t(q || material ? "none" : "start")}</h2>
+          <h2>{t(data[k].length ? "none" : "start")}</h2>
           {!q && write && need && (
             <>
               <p>{t("first")}</p>
@@ -603,6 +696,12 @@ function App() {
   });
   const user = session.data?.user;
   const offline = !online || session.data?.offline;
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    const expire = () => setExpired(true);
+    window.addEventListener(EXPIRED, expire);
+    return () => window.removeEventListener(EXPIRED, expire);
+  }, []);
   const role = offline ? "reader" : user?.role;
   useLive(!!user && !offline);
   const inventory = useQuery<Inventory>({
@@ -618,6 +717,9 @@ function App() {
   if (!user) return <Login setup={session.data.setup} />;
   return (
     <div className="shell">
+      {expired && (
+        <Relogin username={user.username} done={() => setExpired(false)} />
+      )}
       <aside>
         <Logo />
         <nav>
@@ -715,7 +817,10 @@ function App() {
                 path="/costs"
                 element={<Costs admin={role === "admin"} />}
               />
-              <Route path="/tools" element={<Tools role={role} />} />
+              <Route
+                path="/tools"
+                element={<Tools role={role} username={user.username} />}
+              />
               <Route path="/scan" element={<Scanner />} />
               <Route
                 path="/labels/:kind/:id?"

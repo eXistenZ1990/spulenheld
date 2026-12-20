@@ -1,5 +1,7 @@
 import json
+import smtplib
 import threading
+import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -91,7 +93,7 @@ def test_failed_delivery_is_retried(client, inbox):  # noqa: F811
     client.post("channels", json={"kind": "webhook", "name": "H", "target": url})
     stock(client, 10)
     assert check() == 0
-    assert client.get("channels").json()["channels"][0]["status"] == "HTTPError"
+    assert client.get("channels").json()["channels"][0]["status"] == "refused"
     status["code"] = 302
     assert check() == 0
     status["code"] = 200
@@ -111,7 +113,7 @@ def test_channel_validation_and_test_message(client, inbox, monkeypatch):  # noq
         "channels", json={"kind": "email", "name": "Mail", "target": "me@example.com"}
     ).json()
     result = client.post(f"channels/{created['id']}/test").json()
-    assert result["ok"] is False and result["status"] == "RuntimeError"
+    assert result["ok"] is False and result["status"] == "error"
 
     sent = []
 
@@ -192,3 +194,146 @@ def test_wake_runs_a_check_before_the_interval(monkeypatch):
         notify.wake()
         worker.join(5)
     assert not worker.is_alive()
+
+
+def humid_unit(level, status="online"):
+    """A printer with one AMS at the given humidity level; returns their ids."""
+    sessions = app.dependency_overrides[database]()
+    db = next(sessions)
+    try:
+        printer = notify.m.Printer(
+            name="X1",
+            serial="S1",
+            host="x1.local",
+            model="X1C",
+            extruders=1,
+            status=status,
+            firmware="",
+        )
+        printer.set_code("unused-code")
+        db.add(printer)
+        db.flush()
+        unit = notify.m.Ams(
+            printer_id=printer.id, kind="AMS", unit_index=0, humidity=level
+        )
+        db.add(unit)
+        db.commit()
+        return printer.id, unit.id
+    finally:
+        sessions.close()
+
+
+def change(model, key, **values):
+    sessions = app.dependency_overrides[database]()
+    db = next(sessions)
+    try:
+        row = db.get(model, key)
+        for name, value in values.items():
+            setattr(row, name, value)
+        db.commit()
+    finally:
+        sessions.close()
+
+
+def test_humid_alerts_survive_a_printer_switched_off(client, inbox):  # noqa: F811
+    url, received, _ = inbox
+    client.post("channels", json={"kind": "webhook", "name": "H", "target": url})
+    printer, unit = humid_unit(5)
+    assert check() == 1
+    # Switched off at night: the reading is stale, the alert is not repeated.
+    change(notify.m.Printer, printer, status="offline")
+    assert check() == 0
+    change(notify.m.Ams, unit, humidity=None)
+    assert check() == 0
+    change(notify.m.Printer, printer, status="online")
+    change(notify.m.Ams, unit, humidity=5)
+    assert check() == 0
+    assert len(received) == 1
+    # A known reading below the limit resolves it, so it is sent again later.
+    change(notify.m.Ams, unit, humidity=2)
+    assert check() == 0
+    change(notify.m.Ams, unit, humidity=5)
+    assert check() == 1
+    assert len(received) == 2
+
+
+@pytest.mark.parametrize("value", ["tls", "STARTTLS ", "Ssl", "plain", ""])
+def test_smtp_security_is_normalized_or_refused(monkeypatch, value):
+    opened = []
+
+    class SMTP:
+        def __init__(self, host, port, timeout, context=None):
+            opened.append(("ssl" if context else "plain", port))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def starttls(self, context):
+            opened.append("tls")
+
+        def login(self, user, password):
+            pass
+
+        def send_message(self, msg):
+            pass
+
+    monkeypatch.setattr(notify.smtplib, "SMTP", SMTP)
+    monkeypatch.setattr(notify.smtplib, "SMTP_SSL", SMTP)
+    monkeypatch.setenv("SMTP_HOST", "mail.example.com")
+    monkeypatch.setenv("SMTP_USER", "bot")
+    monkeypatch.setenv("SMTP_SECURITY", value)
+    expected = {
+        "STARTTLS ": [("plain", 587), "tls"],
+        "Ssl": [("ssl", 465)],
+        "": [("plain", 587), "tls"],
+    }
+    if value in expected:
+        notify.mail("me@example.com", "t", "x")
+        assert opened == expected[value]
+    else:
+        with pytest.raises(ValueError, match="SMTP_SECURITY"):
+            notify.mail("me@example.com", "t", "x")
+        assert opened == []
+
+
+@pytest.mark.parametrize(
+    ("value", "seconds"),
+    [("30", 30), ("", 60), ("soon", 60), ("0", 0), ("-5", 0), (" 15 ", 15)],
+)
+def test_notify_seconds_are_validated(monkeypatch, value, seconds):
+    monkeypatch.setenv("NOTIFY_SECONDS", value)
+    assert notify.interval() == seconds
+
+
+def test_a_disabled_interval_ends_the_loop(monkeypatch):
+    monkeypatch.setenv("NOTIFY_SECONDS", "-5")
+    checked = []
+    monkeypatch.setattr(notify, "check", checked.append)
+    stop = threading.Event()
+    worker = threading.Thread(target=notify.loop, args=(stop,), daemon=True)
+    worker.start()
+    worker.join(1)
+    stop.set()
+    notify.wake()
+    worker.join(5)
+    assert checked == []
+
+
+@pytest.mark.parametrize(
+    ("error", "kind"),
+    [
+        (smtplib.SMTPAuthenticationError(535, b"no"), "auth"),
+        (urllib.error.HTTPError("u", 401, "no", None, None), "auth"),
+        (urllib.error.HTTPError("u", 500, "no", None, None), "refused"),
+        (urllib.error.URLError("down"), "unreachable"),
+        (ConnectionRefusedError(), "unreachable"),
+        (TimeoutError(), "timeout"),
+        (ValueError("SMTP_SECURITY"), "config"),
+        (RuntimeError("x"), "error"),
+    ],
+)
+def test_channel_failures_are_named_by_kind(error, kind):
+    assert notify.failure(error) == kind

@@ -51,6 +51,7 @@ type Overview = {
   exposure?: { id: number; exposed_days: number; dry_limit_days: number }[];
   shopping: { id: number; stock: number; need: number }[];
   short?: ShortJob[];
+  review?: { id: number; name: string; printer_id: number; printer: string }[];
   events: Entry[];
   limits: Limits;
 };
@@ -229,8 +230,14 @@ export function Dashboard({
   );
   const materials = Object.entries(o.materials).sort((a, b) => b[1] - a[1]);
   const short = o.short ?? [];
+  const review = o.review ?? [];
   const alerts =
-    o.low.length + o.dry.length + wet.length + o.shopping.length + short.length;
+    o.low.length +
+    o.dry.length +
+    wet.length +
+    o.shopping.length +
+    short.length +
+    review.length;
   return (
     <div className="dashboard">
       <div className="flex items-center justify-between flex-wrap gap-3">
@@ -334,6 +341,13 @@ export function Dashboard({
                 {job.printer} · {job.name} · {t("checkShort")}
               </span>
               <b>{job.items.map((i) => needText(data, i)).join("; ")}</b>
+            </Link>
+          ))}
+          {review.map((job) => (
+            <Link className="line" to="/printers" key={"review" + job.id}>
+              <span>
+                {job.printer} · {job.name} · {t("review")}
+              </span>
             </Link>
           ))}
           {(["low", "dry"] as const).map((key) =>

@@ -29,7 +29,9 @@ const info = {
   enabled: true,
   count: 2,
   manufacturers: [{ name: "Bambu Lab", count: 2 }],
-  sources: [{ synced: 1765650000, status: "ok" }],
+  sources: [
+    { name: "api.openfilamentdatabase.org", synced: 1765650000, status: "ok" },
+  ],
 };
 const pick = { product_id: 4, initial: 1000, tare: 250, price: 19.9 };
 const lines = [
@@ -113,6 +115,13 @@ it("builds the search path and formats weights", () => {
     "catalog?limit=40&q=pla&manufacturer=Bambu+Lab",
   );
   expect(catalogPath("", "")).toBe("catalog?limit=40");
+  // The feeds are English; common German color words are translated.
+  expect(catalogPath("PLA Matte Schwarz", "")).toBe(
+    "catalog?limit=40&q=PLA+Matte+black",
+  );
+  expect(catalogPath("dunkelgrau WEISS grün", "")).toBe(
+    "catalog?limit=40&q=dark+gray+white+green",
+  );
   expect(linesPath("Bambu Lab")).toBe("catalog/lines?manufacturer=Bambu+Lab");
   expect(colorsPath("Bambu Lab", "PLA", "PLA Matte")).toBe(
     "catalog?limit=500&manufacturer=Bambu+Lab&material=PLA&line=PLA+Matte",
@@ -296,4 +305,68 @@ it("disappears when the catalog is turned off", async () => {
   await vi.waitFor(() => expect(document.querySelector(".catalog")).toBeNull());
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(document.querySelector(".catalog")).toBeNull();
+});
+
+it("credits the sources the server names", async () => {
+  stub((url) =>
+    url.endsWith("catalog/info")
+      ? {
+          ...info,
+          sources: [
+            { name: "api.openfilamentdatabase.org", synced: 1, status: "ok" },
+            { name: "filaments.example", synced: 1, status: "ok" },
+          ],
+        }
+      : respond(url),
+  );
+  show(<CatalogPicker onPick={() => {}} />);
+  const known = await screen.findByRole("link", {
+    name: "Open Filament Database",
+  });
+  expect(known.getAttribute("href")).toBe("https://openfilamentdatabase.org");
+  const other = screen.getByRole("link", { name: "filaments.example" });
+  expect(other.getAttribute("href")).toBe("https://filaments.example");
+  expect(screen.queryByText(/SpoolmanDB/)).toBeNull();
+});
+
+it("shows admins why an update failed and lets them accept a shrunk feed", async () => {
+  const failed = {
+    ...info,
+    sources: [
+      {
+        name: "api.openfilamentdatabase.org",
+        url: "https://api.openfilamentdatabase.org/spoolman/filaments.json",
+        synced: 1,
+        status: "error",
+        message: "feed shrank from 900 to 10 entries",
+      },
+    ],
+  };
+  const calls = stub((url) => {
+    if (url.endsWith("catalog/info")) return failed;
+    if (url.endsWith("session")) return { user: { role: "admin" } };
+    if (url.includes("catalog/sync")) return info;
+    return respond(url);
+  });
+  show(<CatalogPicker onPick={() => {}} />);
+  expect(
+    await screen.findByText(/feed shrank from 900 to 10 entries/),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Trotzdem übernehmen" }));
+  await vi.waitFor(() => expect(screen.queryByText(/feed shrank/)).toBeNull());
+  const forced = calls.find((c) => c.url.endsWith("catalog/sync?force=true"));
+  expect(forced?.init?.method).toBe("POST");
+});
+
+it("tells readers only that the update failed", async () => {
+  stub((url) =>
+    url.endsWith("catalog/info")
+      ? { ...info, sources: [{ ...info.sources[0], status: "error" }] }
+      : respond(url),
+  );
+  show(<CatalogPicker onPick={() => {}} />);
+  expect(
+    await screen.findByText(/Letzte Aktualisierung fehlgeschlagen/),
+  ).toBeTruthy();
+  expect(screen.queryByText("Trotzdem übernehmen")).toBeNull();
 });

@@ -30,7 +30,8 @@ export type Job = {
   energy?: number;
   unpriced?: boolean;
 };
-type Draft = { spool_id: string; grams: string };
+// hint names the sliced filament of an entry the booking could not assign.
+type Draft = { spool_id: string; grams: string; hint?: string };
 
 const money = (v: number) =>
   v.toLocaleString(localStorage.lang || "de", {
@@ -60,18 +61,22 @@ function Correction({
   close: () => void;
 }) {
   const client = useQueryClient();
+  // Unassigned filaments keep their sliced grams; only the spool is missing.
   const [drafts, setDrafts] = useState<Draft[]>(() =>
     job.usage
-      .filter((u) => u.spool_id)
+      .filter((u) => u.spool_id || u.grams)
       .map((u) => ({
-        spool_id: String(u.spool_id),
+        spool_id: u.spool_id ? String(u.spool_id) : "",
         grams: u.grams == null ? "" : String(u.grams),
+        hint: u.spool_id
+          ? undefined
+          : [u.material, u.color].filter(Boolean).join(" "),
       })),
   );
   const save = useMutation({
-    mutationFn: () =>
+    mutationFn: (usage: Draft[]) =>
       api("jobs/" + job.id, "PUT", {
-        usage: drafts.map((d) => ({
+        usage: usage.map((d) => ({
           spool_id: Number(d.spool_id),
           grams: Number(d.grams),
         })),
@@ -89,13 +94,14 @@ function Correction({
       className="grid gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        save.mutate();
+        save.mutate(drafts);
       }}
     >
       {drafts.map((d, i) => (
         <div className="pair" key={i}>
           <label>
             {t("singleSpool")}
+            {d.hint && ` · ${d.hint}`}
             <select
               required
               value={d.spool_id}
@@ -104,11 +110,15 @@ function Correction({
               <option value="" disabled>
                 {t("singleSpool")}
               </option>
-              {data.spools.map((r) => (
-                <option key={Number(r.id)} value={Number(r.id)}>
-                  {r.number} · {title(data, "spools", r)}
-                </option>
-              ))}
+              {data.spools
+                .filter(
+                  (r) => r.status !== "archived" || d.spool_id === String(r.id),
+                )
+                .map((r) => (
+                  <option key={Number(r.id)} value={Number(r.id)}>
+                    {r.number} · {title(data, "spools", r)}
+                  </option>
+                ))}
             </select>
           </label>
           <label>
@@ -134,6 +144,14 @@ function Correction({
           {t("addUse")}
         </Button>
         <Button disabled={!valid(drafts) || save.isPending}>{t("save")}</Button>
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={save.isPending}
+          onClick={() => confirm(t("nothingUsedConfirm")) && save.mutate([])}
+        >
+          {t("nothingUsed")}
+        </Button>
         <Button type="button" variant="ghost" onClick={close}>
           {t("cancel")}
         </Button>
@@ -162,9 +180,17 @@ export function Jobs({
   write: boolean;
 }) {
   const [open, setOpen] = useState<number>();
+  // The newest ten, plus every older job still waiting for review.
   const jobs = useQuery<Job[]>({
     queryKey: ["jobs", printer],
-    queryFn: () => api(`jobs?printer_id=${printer}&limit=10`),
+    queryFn: async () => {
+      const [recent, waiting]: Job[][] = await Promise.all([
+        api(`jobs?printer_id=${printer}&limit=10`),
+        api(`jobs?printer_id=${printer}&booking=review&limit=500`),
+      ]);
+      const seen = new Set(recent.map((j) => j.id));
+      return [...recent, ...waiting.filter((j) => !seen.has(j.id))];
+    },
   });
   if (!jobs.data?.length)
     return (

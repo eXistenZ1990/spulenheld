@@ -27,6 +27,7 @@ const overview = {
     reserve_pct: 15,
     reserve_grams: 20,
   },
+  review: [{ id: 4, name: "Benchy", printer_id: 2, printer: "X1" }],
   short: [
     {
       id: 9,
@@ -81,6 +82,7 @@ it("lists prints without enough filament and edits the reserve", async () => {
   expect(
     screen.getByText("S-0003 · Basic · PLA: 85 g da, 132 g gebraucht"),
   ).toBeTruthy();
+  expect(screen.getByText("X1 · Benchy · Bitte prüfen")).toBeTruthy();
   const pct = screen.getByLabelText(
     "Reserve beim Druckstart (%)",
   ) as HTMLInputElement;

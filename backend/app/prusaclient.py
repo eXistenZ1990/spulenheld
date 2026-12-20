@@ -12,6 +12,8 @@ import urllib.request
 from dataclasses import dataclass
 from urllib.parse import quote
 
+from .net import NoRedirect
+
 TIMEOUT = 10
 LIMIT = 1024 * 1024
 MAX_GRAMS = 100_000
@@ -38,11 +40,6 @@ def target_of(printer) -> Target:
         printer.login or "",
         printer.cipher().decrypt(printer.encrypted_code).decode(),
     )
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
 
 
 def opener(target: Target) -> urllib.request.OpenerDirector:

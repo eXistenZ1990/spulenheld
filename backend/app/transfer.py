@@ -22,6 +22,8 @@ types: dict[str, tuple[type[m.Entity], type[s.Input]]] = {
     "spools": (m.Spool, s.Spool),
 }
 Format = Literal["json", "csv", "spoolman"]
+# Unique tag columns of spools; a re-imported export repeats them.
+TAGS = ("tray_uuid", "tag_uid", "nfc_id")
 
 
 def inventory(db):
@@ -179,6 +181,15 @@ def load(db, data, user):
     # Imported products are never merged, so a re-imported export would repeat codes
     # that already belong to a product; such codes are dropped from the new copy.
     taken = {s.gtin(c) for p in db.scalars(select(m.Product)) for c in p.barcodes}
+    # Tag ids are unique as well: a copy loses those another spool carries.
+    tags = {
+        key: set(
+            db.scalars(
+                select(getattr(m.Spool, key)).where(getattr(m.Spool, key).is_not(None))
+            )
+        )
+        for key in TAGS
+    }
     for kind, (model, schema) in types.items():
         pending = list(data[kind])
         while pending:
@@ -207,6 +218,12 @@ def load(db, data, user):
                         c for c in attrs["barcodes"] if s.gtin(c) not in taken
                     ]
                     taken.update(s.gtin(c) for c in attrs["barcodes"])
+                if kind == "spools":
+                    for key in TAGS:
+                        if attrs[key] in tags[key]:
+                            attrs[key] = None
+                        elif attrs[key] is not None:
+                            tags[key].add(attrs[key])
                 obj = (
                     db.scalar(select(m.Brand).filter_by(name=attrs["name"]))
                     if kind == "brands"

@@ -93,3 +93,32 @@ it("does not show an old address as copied after a new one", async () => {
   );
   expect(screen.queryByText(/Kopiert|Copied/)).toBeNull();
 });
+
+it("shows the link state, prefers the public address and warns about localhost", () => {
+  stubFetch();
+  show(
+    <ExternalAddress
+      printerId={1}
+      code="abc234defg"
+      isAdmin
+      link={{ connected: true, last: "2026-12-20T10:00:00", base: null }}
+    />,
+  );
+  expect(screen.getByText(/Moonraker ist verbunden/)).toBeTruthy();
+  // jsdom serves the page from localhost, which the printer cannot reach.
+  expect(
+    screen.getByText(/localhost/, { selector: "[role=alert]" }),
+  ).toBeTruthy();
+  cleanup();
+  show(
+    <ExternalAddress
+      printerId={1}
+      code="abc234defg"
+      isAdmin
+      link={{ connected: false, last: null, base: "https://spulen.example" }}
+    />,
+  );
+  expect(screen.getByText("https://spulen.example/d/abc234defg")).toBeTruthy();
+  expect(screen.getByText(/Noch keine Verbindung/)).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});

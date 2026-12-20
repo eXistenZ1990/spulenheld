@@ -346,6 +346,7 @@ def book(
 ) -> None:
     """Lower the remaining weight and extend or start the phase event."""
     spool.remaining = round(max(0.0, spool.remaining - used), 2)
+    reports.settle(spool)
     if event is not None:
         event.data = {
             **event.data,
@@ -686,16 +687,17 @@ async def watch(ws: WebSocket, code: str) -> None:
         await ws.close(code=1013)
         return
     try:
-        # Read the version first: a change during the snapshot is sent next round.
-        seen = reports.version
+        # Read the counter first: a change during the snapshot is sent next round.
+        # Only inventory changes matter; printer telemetry leaves spools alone.
+        seen = reports.stock
         known_state = await run_in_threadpool(state, code)
         if known_state is None:
             await ws.close(code=1008)
             return
         await ws.accept()
         while True:
-            if reports.version != seen:
-                seen = reports.version
+            if reports.stock != seen:
+                seen = reports.stock
                 current = await run_in_threadpool(state, code)
                 if current is None:
                     await ws.close(code=1008)

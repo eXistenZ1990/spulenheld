@@ -100,6 +100,15 @@ def summarize(db):
     ]
     events = list(db.scalars(select(m.Event).order_by(m.Event.id.desc()).limit(10)))
     short = short_jobs(db)
+    review = [
+        {"id": job.id, "name": job.name, "printer_id": job.printer_id, "printer": name}
+        for job, name in db.execute(
+            select(m.Job, m.Printer.name)
+            .join(m.Printer, m.Printer.id == m.Job.printer_id)
+            .filter(m.Job.booking == "review")
+            .order_by(m.Job.id)
+        )
+    ]
     return {
         "count": sum(stock.values()),
         "grams": round(weight, 2),
@@ -111,6 +120,7 @@ def summarize(db):
         "exposure": exposure,
         "shopping": shopping,
         "short": short,
+        "review": review,
         "limits": rules,
         "events": events,
     }
@@ -146,10 +156,19 @@ class Labels(Input):
 
 
 def fit(canvas, text, width, size):
+    """The longest start of text that fits, found by halving: texts may hold
+    thousands of characters and every reader can request 500 labels."""
     text = " ".join(text.split())
-    while text and canvas.stringWidth(text, LABEL_FONT, size) > width:
-        text = text[:-1]
-    return text
+    if canvas.stringWidth(text, LABEL_FONT, size) <= width:
+        return text
+    low, high = 0, len(text) - 1  # the answer's length lies in [low, high]
+    while low < high:
+        middle = (low + high + 1) // 2
+        if canvas.stringWidth(text[:middle], LABEL_FONT, size) <= width:
+            low = middle
+        else:
+            high = middle - 1
+    return text[:low]
 
 
 @router.post("/labels")

@@ -31,7 +31,7 @@ import {
   type Connection,
   type Protocol,
 } from "./CloudSetup";
-import { ExternalAddress } from "./ExternalAddress";
+import { ExternalAddress, type ExternalLink } from "./ExternalAddress";
 import { PrusaProbe, PrusaStatus, type PrusaLive } from "./PrusaLink";
 
 type Slot = {
@@ -75,12 +75,35 @@ type Device = {
   cloud: CloudState | null;
   fingerprint: string | null;
   external_code: string | null;
+  external_link?: ExternalLink | null;
   /** PrusaLink user; only admins see it. */
   login: string | null;
   live: PrusaLive | null;
   units: Unit[];
 };
-type State = { printers: Device[]; removed: number[]; discovery: boolean };
+type State = {
+  printers: Device[];
+  removed: number[];
+  discovery: boolean;
+  // Inventory counter of live messages; it stays put on printer telemetry.
+  stock?: number;
+};
+const STOCK_KEYS = [
+  "inventory",
+  "overview",
+  "events",
+  // Another user may have recorded a drying or changed deadlines.
+  "spool",
+  "dryings",
+  "dryers",
+  "drying-limits",
+];
+
+/** Queries a live message makes stale: jobs always, the rest on stock changes. */
+export function refreshKeys(previous: number | undefined, stock?: number) {
+  const unchanged = stock !== undefined && previous === stock;
+  return unchanged ? ["jobs"] : ["jobs", ...STOCK_KEYS];
+}
 export const query = {
   queryKey: ["devices"],
   queryFn: async (): Promise<State> => api("printers"),
@@ -92,6 +115,7 @@ export function useLive(enabled: boolean) {
     if (!enabled) return;
     let socket: WebSocket,
       timer: number,
+      stock: number | undefined,
       done = false;
     function connect() {
       socket = new WebSocket(
@@ -102,13 +126,9 @@ export function useLive(enabled: boolean) {
       socket.onmessage = (event) => {
         const state: State = JSON.parse(event.data);
         client.setQueryData(query.queryKey, state);
-        client.invalidateQueries({ queryKey: ["inventory"] });
-        client.invalidateQueries({ queryKey: ["overview"] });
-        client.invalidateQueries({ queryKey: ["events"] });
-        client.invalidateQueries({ queryKey: ["jobs"] });
-        // Another user may have recorded a drying or changed deadlines.
-        for (const key of ["spool", "dryings", "dryers", "drying-limits"])
+        for (const key of refreshKeys(stock, state.stock))
           client.invalidateQueries({ queryKey: [key] });
+        stock = state.stock;
       };
       socket.onclose = (e) => {
         if (!done) {
@@ -613,7 +633,13 @@ function distance(a: string, b: string) {
 export function suggestions(data: Inventory, slot: Slot) {
   return data.spools
     .filter(
-      (r) => !r.slot_id && !["empty", "archived"].includes(String(r.status)),
+      (r) =>
+        !r.slot_id &&
+        !["empty", "archived"].includes(String(r.status)) &&
+        // A tagged tray takes spools without a tag or with this one.
+        (!slot.report.uuid ||
+          !r.tray_uuid ||
+          String(r.tray_uuid).toUpperCase() === slot.report.uuid.toUpperCase()),
     )
     .map((r) => {
       const p = lookup(data, "products", r.product_id)!;
@@ -845,6 +871,7 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
             <ExternalAddress
               printerId={p.id}
               code={p.external_code}
+              link={p.external_link}
               isAdmin={admin}
             />
           ) : p.connection === "none" ? (
@@ -859,10 +886,14 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
               (s) =>
                 s.id === selected &&
                 !s.spool &&
-                (manual ||
-                  (Object.keys(s.report).length > 0 && !s.report.uuid)),
+                (manual || Object.keys(s.report).length > 0),
             );
             const loaded = manual ? u.slots.find((s) => s.spool) : undefined;
+            // Spools put into an AMS slot by hand can be taken out by hand;
+            // tagged ones leave when the printer reports them gone.
+            const handPlaced = manual
+              ? []
+              : u.slots.filter((s) => s.spool && !s.report.uuid);
             return (
               <section key={u.id}>
                 <div className="unit-head">
@@ -955,12 +986,7 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
                           action.isPending
                         }
                         onClick={() =>
-                          report.uuid
-                            ? action.mutate({
-                                url: "slots/" + s.id + "/assign",
-                                body: { uuid: report.uuid },
-                              })
-                            : pick(selected === s.id ? undefined : s.id)
+                          pick(selected === s.id ? undefined : s.id)
                         }
                       >
                         {inner}
@@ -987,6 +1013,43 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
                     </Button>
                   </div>
                 )}
+                {write && handPlaced.length > 0 && (
+                  <div className="flex gap-2 flex-wrap mt-3">
+                    {handPlaced.map((s) => (
+                      <Button
+                        key={s.id}
+                        variant="secondary"
+                        disabled={action.isPending}
+                        onClick={() =>
+                          action.mutate({
+                            url: "slots/" + s.id + "/unload",
+                            body: {},
+                          })
+                        }
+                      >
+                        {t("unloadSlot").replace("{}", String(s.index + 1))}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+                {chosen?.report.uuid && (
+                  <div className="grid gap-2 mt-4">
+                    <p>{t("tagChoice")}</p>
+                    <div>
+                      <Button
+                        disabled={action.isPending}
+                        onClick={() =>
+                          action.mutate({
+                            url: "slots/" + chosen.id + "/assign",
+                            body: { uuid: chosen.report.uuid },
+                          })
+                        }
+                      >
+                        {t("createFromTag")}
+                      </Button>
+                    </div>
+                  </div>
+                )}
                 {chosen && (
                   <Picker
                     key={chosen.id}
@@ -995,7 +1058,9 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
                     choose={(r) =>
                       action.mutate({
                         url: "slots/" + chosen.id + "/assign",
-                        body: { spool_id: r.id },
+                        body: chosen.report.uuid
+                          ? { spool_id: r.id, uuid: chosen.report.uuid }
+                          : { spool_id: r.id },
                       })
                     }
                   />

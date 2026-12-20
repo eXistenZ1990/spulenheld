@@ -6,6 +6,7 @@ reports.apply_report so local and cloud printers behave identically.
 
 import json
 import logging
+import time
 from collections.abc import Callable
 
 from sqlalchemy.orm import Session
@@ -13,6 +14,9 @@ from sqlalchemy.orm import Session
 from . import consumption, reports
 from .db import engine
 from .models import Printer
+
+WORK_SECONDS = 30.0
+checked_at: dict[int, float] = {}  # printer id -> last look for bookings
 
 logger = logging.getLogger(__name__)
 
@@ -78,5 +82,11 @@ def receive(pid: int, revision: int, raw: bytes, online: bool = False) -> None:
         return
     data = payload.get("print")
     if isinstance(data, dict) and data.get("gcode_state"):
-        consumption.book_pending(pid)
-        consumption.check_pending(pid)
+        # Look for bookings and checks when a job changed, and every
+        # WORK_SECONDS for work left from before a restart, not on every report.
+        now = time.monotonic()
+        last = checked_at.get(pid)
+        if reports.take_job_event(pid) or last is None or now - last >= WORK_SECONDS:
+            checked_at[pid] = now
+            consumption.book_pending(pid)
+            consumption.check_pending(pid)

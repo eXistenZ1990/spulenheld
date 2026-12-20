@@ -49,4 +49,9 @@ export const cloudLabels = {
   cloud_offline: "Cloud getrennt|Cloud disconnected",
   cloudRetry: "Nächster Versuch|Next attempt",
   cloudVia: "über Bambu Cloud|via Bambu Cloud",
+  cloudRemove: "Konto entfernen|Remove account",
+  cloudRemoveConfirm:
+    "Bambu-Konto entfernen? Die gespeicherten Zugangsdaten werden gelöscht.|Remove this Bambu account? Its stored tokens are deleted.",
+  cloudRemoveInUse:
+    "Drucker nutzen dieses Konto noch. Stelle sie zuerst auf eine andere Verbindung um.|Printers still use this account. Switch them to another connection first.",
 };

@@ -114,6 +114,9 @@ export const comfortLabels = {
   correct: "Verbrauch korrigieren|Correct usage",
   usedGrams: "Verbrauch (g)|Used (g)",
   addUse: "Spule hinzufügen|Add spool",
+  nothingUsed: "Nichts verbraucht|Nothing used",
+  nothingUsedConfirm:
+    "Für diesen Druck keinen Verbrauch buchen?|Book no usage for this print?",
   printed: "Druckverbrauch gebucht|Print usage booked",
   corrected: "Verbrauch korrigiert|Usage corrected",
   unassignedUse: "Nicht zugeordnet|Not assigned",
@@ -134,6 +137,15 @@ export const comfortLabels = {
   sendTest: "Test senden|Send test",
   channelOk: "Zustellung erfolgreich|Delivered",
   channelError: "Zustellung fehlgeschlagen|Delivery failed",
+  channel_auth:
+    "Zugangsdaten abgelehnt (Token oder SMTP-Passwort prüfen)|Credentials refused (check token or SMTP password)",
+  channel_refused:
+    "Ziel hat die Nachricht abgelehnt|The target refused the message",
+  channel_unreachable: "Ziel nicht erreichbar|Target unreachable",
+  channel_timeout: "Zeitüberschreitung|Timed out",
+  channel_config:
+    "Einstellung fehlt oder ist ungültig (z. B. SMTP in der .env)|Setting missing or invalid (for example SMTP in .env)",
+  channel_error: "Unbekannter Fehler|Unknown error",
   smtpMissing:
     "Für E-Mail SMTP_HOST und Absender in .env setzen.|Set SMTP_HOST and the sender in .env for email.",
 };

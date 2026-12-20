@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { englishColors } from "./catalogLabels";
 import { api, t } from "./data";
 import { Button } from "./ui/button";
 
@@ -30,7 +31,15 @@ type CatalogInfo = {
   enabled: boolean;
   count: number;
   manufacturers: { name: string; count: number }[];
-  sources: { synced: number | null; status: string }[];
+  sources: CatalogSource[];
+};
+/** `name` is the feed's host; admins also get `url` and `message`. */
+type CatalogSource = {
+  name?: string;
+  synced: number | null;
+  status: string;
+  url?: string;
+  message?: string;
 };
 
 const MIN_QUERY = 2;
@@ -40,14 +49,20 @@ const COLOR_LIMIT = 500;
 const DEBOUNCE_MS = 250;
 // While the first download runs the catalog is empty; check again shortly.
 const EMPTY_POLL_MS = 15000;
-const SOURCES = [
-  ["Open Filament Database", "https://openfilamentdatabase.org"],
-  ["SpoolmanDB", "https://github.com/Donkie/SpoolmanDB"],
-];
+// Project names and pages of the default feeds, keyed by feed host.
+const KNOWN_SOURCES: Record<string, [string, string]> = {
+  "api.openfilamentdatabase.org": [
+    "Open Filament Database",
+    "https://openfilamentdatabase.org",
+  ],
+  "donkie.github.io": ["SpoolmanDB", "https://github.com/Donkie/SpoolmanDB"],
+};
+// The message a feed that shrank sharply fails with; a forced sync accepts it.
+const SHRANK = "feed shrank";
 
 export function catalogPath(q: string, manufacturer: string): string {
   const params = new URLSearchParams({ limit: String(LIMIT) });
-  if (q.trim()) params.set("q", q.trim());
+  if (q.trim()) params.set("q", englishColors(q));
   if (manufacturer) params.set("manufacturer", manufacturer);
   return "catalog?" + params.toString();
 }
@@ -113,24 +128,38 @@ function useDebounced(value: string, delay: number): string {
   return settled;
 }
 
+/** Name and page of each feed the server names, in its order. */
+function sourceLinks(sources: CatalogSource[]): [string, string][] {
+  return sources.flatMap((s) =>
+    s.name ? [KNOWN_SOURCES[s.name] ?? [s.name, `https://${s.name}`]] : [],
+  );
+}
+
 function Credit({ info, admin }: { info: CatalogInfo; admin: boolean }) {
   const client = useQueryClient();
   const sync = useMutation({
-    mutationFn: () => api("catalog/sync", "POST"),
+    mutationFn: (force: boolean) =>
+      api(force ? "catalog/sync?force=true" : "catalog/sync", "POST"),
     onSuccess: async (data) => {
       client.setQueryData(["catalog-info"], data);
       await client.invalidateQueries({ queryKey: ["catalog"] });
     },
   });
   const synced = Math.max(0, ...info.sources.map((s) => s.synced ?? 0));
-  const failed = info.sources.some((s) => s.status === "error");
+  const failures = info.sources.filter((s) => s.status === "error");
+  // Only admins get the messages; they may also accept a shrunk feed.
+  const reasons = failures.flatMap((s) =>
+    s.message ? [`${s.name ?? s.url ?? ""}: ${s.message}`] : [],
+  );
+  const shrank = failures.some((s) => s.message?.startsWith(SHRANK));
+  const links = sourceLinks(info.sources);
   const lang = document.documentElement.lang || undefined;
   return (
     <div className="catalog-credit">
       <span>
-        {info.count.toLocaleString(lang)} {t("catalogEntries")} ·{" "}
-        {t("catalogSource")}:{" "}
-        {SOURCES.map(([name, url], i) => (
+        {info.count.toLocaleString(lang)} {t("catalogEntries")}
+        {links.length > 0 && ` · ${t("catalogSource")}: `}
+        {links.map(([name, url], i) => (
           <span key={url}>
             {i > 0 && ", "}
             <a href={url} target="_blank" rel="noopener noreferrer">
@@ -140,16 +169,27 @@ function Credit({ info, admin }: { info: CatalogInfo; admin: boolean }) {
         ))}
         {synced > 0 &&
           ` · ${t("catalogSynced")} ${new Date(synced * 1000).toLocaleDateString(lang)}`}
-        {failed && ` · ${t("catalogFailed")}`}
+        {failures.length > 0 && ` · ${t("catalogFailed")}`}
+        {reasons.length > 0 && ` (${reasons.join("; ")})`}
       </span>
       {admin && (
         <Button
           type="button"
           variant="ghost"
           disabled={sync.isPending}
-          onClick={() => sync.mutate()}
+          onClick={() => sync.mutate(false)}
         >
           {sync.isPending ? t("loading") : t("catalogRefresh")}
+        </Button>
+      )}
+      {admin && shrank && (
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={sync.isPending}
+          onClick={() => sync.mutate(true)}
+        >
+          {t("catalogForce")}
         </Button>
       )}
       {sync.error && <span role="alert">{sync.error.message}</span>}

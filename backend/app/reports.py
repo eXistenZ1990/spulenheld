@@ -2,21 +2,101 @@
 
 import posixpath
 import re
+import threading
 from math import dist, isfinite
 from threading import RLock
 
-from sqlalchemy import func, select
+from sqlalchemy import event, func, inspect, select
+from sqlalchemy.orm import Session
 
 from . import models as m
 from .pricing import price_lock
 
 lock = RLock()
-version = 0
+version = 0  # any change: printer state, telemetry or stock
+stock = 0  # changes beyond printer state: inventory, jobs ending, overview
+_stock_committed = False
+# Printers whose job was opened, closed or named since the last look (ingest).
+job_events: set[int] = set()
 
 
-def changed():
-    global version
-    version += 1
+def take_job_event(pid: int) -> bool:
+    """Whether a job of this printer changed since the last call."""
+    with lock:
+        if pid in job_events:
+            job_events.discard(pid)
+            return True
+        return False
+
+
+# Printer state that changes with every report and touches no inventory.
+TELEMETRY = (m.Ams, m.Slot, m.CloudAccount)
+JOB_PROGRESS = {"progress", "seen", "file", "name", "task"}
+PRINTER_STATE = {"status"}  # names, watts and connections are settings
+# Guards both counters and the commit flag; never held while waiting on others.
+_counter_lock = threading.Lock()
+
+
+def changed(inventory: bool | None = None) -> None:
+    """Tell clients about a commit.
+
+    Whether the inventory changed is derived from what the commits since the
+    last call wrote, unless a caller that bypasses the ORM (restore) says so.
+    """
+    global version, stock, _stock_committed
+    with _counter_lock:
+        version += 1
+        if inventory or (inventory is None and _stock_committed):
+            stock += 1
+        _stock_committed = False
+
+
+def counters() -> tuple[int, int]:
+    """version and stock as one consistent pair."""
+    with _counter_lock:
+        return version, stock
+
+
+def _only(obj, allowed: set[str]) -> bool:
+    """Whether nothing but the allowed columns of a stored row changed."""
+    return all(
+        a.key in allowed or not a.history.has_changes() for a in inspect(obj).attrs
+    )
+
+
+def _telemetry(session: Session, obj) -> bool:
+    if isinstance(obj, TELEMETRY):
+        return True
+    if isinstance(obj, m.Job):
+        return obj in session.new or _only(obj, JOB_PROGRESS)
+    if isinstance(obj, m.Printer):
+        return (
+            obj not in session.new
+            and obj not in session.deleted
+            and _only(obj, PRINTER_STATE)
+        )
+    return False
+
+
+@event.listens_for(Session, "before_flush")
+def _note_stock(session: Session, context, instances) -> None:
+    touched = list(session.new) + list(session.deleted)
+    touched += [o for o in session.dirty if session.is_modified(o)]
+    if any(not _telemetry(session, o) for o in touched):
+        session.info["stock"] = True
+
+
+@event.listens_for(Session, "after_commit")
+def _commit_stock(session: Session) -> None:
+    global _stock_committed
+    if session.info.pop("stock", False):
+        with _counter_lock:
+            _stock_committed = True
+
+
+@event.listens_for(Session, "after_rollback")
+def _drop_stock(session: Session) -> None:
+    session.info.pop("stock", None)
 
 
 def objects(items):
@@ -140,17 +220,35 @@ def attach(db, spool, slot, actor=None):
     db.flush()
 
 
-def weigh(db, p, slot, spool):
-    remain = slot.report.get("remain")
-    if (
+def settle(spool, returned: bool = False) -> None:
+    """Mark a spool empty once usage took its last gram.
+
+    Only a correction that returns filament (returned) puts an empty spool
+    back in use; further usage keeps a spool the user marked empty by hand.
+    """
+    if spool.remaining <= 0 and spool.status in ("new", "active"):
+        spool.status = "empty"
+    elif returned and spool.remaining > 0 and spool.status == "empty":
+        spool.status = "active"
+
+
+def estimates(p, report: dict) -> bool:
+    """Whether the AMS estimate of this tray sets the spool's remaining weight."""
+    remain = report.get("remain")
+    return bool(
         p.use_remain
-        and slot.report.get("uuid")
+        and report.get("uuid")
         and remain is not None
         and 0 <= remain <= 100
-    ):
-        weight = round(spool.initial * remain / 100, 2)
+    )
+
+
+def weigh(db, p, slot, spool):
+    if estimates(p, slot.report):
+        weight = round(spool.initial * slot.report["remain"] / 100, 2)
         if spool.remaining != weight:
             spool.remaining = weight
+            settle(spool)
             log(db, spool, "estimated")
 
 
@@ -176,6 +274,53 @@ def reconcile(db, p, slot, old):
         weigh(db, p, slot, match)
 
 
+HT_UNITS = range(128, 136)  # AMS HT units report their own id, one slot each
+NO_SLOT = 0xFF
+
+
+def feeder(data: dict, ams: dict) -> tuple[bool, tuple[int, int] | None]:
+    """Whether the report names the slot feeding the nozzle, and that slot.
+
+    The slot is (unit index, slot index); external holders are units -1, -2.
+    Dual-extruder printers (H2D) report the active extruder in bits 4-7 of
+    device.extruder.state and its slot in snow as (unit id << 8) | slot.
+    Single-extruder printers report ams.tray_now: unit * 4 + slot, an AMS HT
+    id 128-135, 254 for the external holder and 255 for nothing loaded.
+    """
+    device = data.get("device")
+    extruder = device.get("extruder") if isinstance(device, dict) else None
+    if isinstance(extruder, dict):
+        if not objects(extruder.get("info")):
+            return False, None  # a delta; tray_now does not describe these printers
+        state = integer(extruder.get("state"))
+        current = state >> 4 & 0xF if state >= 0 else -1
+        entry = next(
+            (e for e in objects(extruder["info"]) if integer(e.get("id")) == current),
+            None,
+        )
+        snow = integer(entry.get("snow")) if entry else -1
+        if snow < 0:
+            return False, None  # switching extruders or not decodable
+        unit, slot = snow >> 8, snow & 0xFF
+        if slot == NO_SLOT:
+            return True, None
+        if 0 <= unit < 128 and slot < 4:
+            return True, (unit, slot)
+        if unit in HT_UNITS:
+            return True, (unit, 0)
+        return False, None  # the external holder's code here is not known
+    now = integer(ams.get("tray_now", data.get("tray_now")))
+    if now < 0:
+        return False, None
+    if now in HT_UNITS:
+        return True, (now, 0)
+    if now < 128:
+        return True, (now >> 2, now & 3)
+    if 250 <= now <= 254:
+        return True, (now - 255, 0)
+    return True, None
+
+
 def apply_report(db, p, payload):
     data = payload.get("print") if isinstance(payload, dict) else None
     if not isinstance(data, dict):
@@ -190,9 +335,9 @@ def apply_report(db, p, payload):
         units.append(
             {"id": -1, "tray": [dict(data["vt_tray"], id=0)], "kind": "external"}
         )
-    now = integer(ams.get("tray_now", data.get("tray_now")))
+    known, feeding = feeder(data, ams)
     modified = track(db, p, data)
-    if not units and now < 0:
+    if not units and not known:
         finish(db, modified)
         return
     for item in units:
@@ -248,16 +393,11 @@ def apply_report(db, p, payload):
             if slot.report != old:
                 modified = True
                 reconcile(db, p, slot, old)
-    if now >= 0:
+    if known:
         for s, u in db.execute(
             select(m.Slot, m.Ams).join(m.Ams).filter(m.Ams.printer_id == p.id)
         ):
-            global_id = (
-                u.unit_index * 4 + s.slot_index
-                if u.unit_index >= 0
-                else 255 + u.unit_index
-            )
-            active = now != 255 and now == global_id
+            active = feeding == (u.unit_index, s.slot_index)
             if s.active != active:
                 modified = True
                 s.active = active
@@ -288,6 +428,25 @@ def close(job, state):
     job.booking = "pending"
 
 
+RESTART_DROP = 50  # progress points; prints only move forward
+
+
+def another(job, task: str, file: str, percent: int) -> bool:
+    """Whether a running report belongs to a new print, e.g. after a missed FINISH.
+
+    Printers without a task id are told apart by the file and by progress that
+    falls back. A file named while the job has not progressed yet only fills in
+    the job, since printers may rename it during preparation.
+    """
+    if task and job.task:
+        return task != job.task
+    if job.progress <= 0:
+        return False
+    return bool(file and job.file and file != job.file) or (
+        0 <= percent < job.progress - RESTART_DROP
+    )
+
+
 def track(db, p, data):
     """Open or close the printer's job from gcode_state. Deltas without it keep the job."""
     job = db.scalar(
@@ -306,11 +465,13 @@ def track(db, p, data):
     )
     file = text(data.get("gcode_file"), 300)
     name = text(data.get("subtask_name"), 200)
-    modified = False
+    percent = integer(data.get("mc_percent"))
+    modified = created = False
     if state in RUNNING:
-        if job and task and job.task and task != job.task:
+        if job and another(job, task, file, percent):
             close(job, "failed")
             job = None
+            job_events.add(p.id)
         if not job:
             job = m.Job(
                 printer_id=p.id,
@@ -324,7 +485,8 @@ def track(db, p, data):
             )
             db.add(job)
             db.flush()
-            modified = True
+            modified = created = True
+            job_events.add(p.id)
         elif (
             (file and not job.file)
             or (task and not job.task)
@@ -334,13 +496,16 @@ def track(db, p, data):
             job.task = job.task or task
             job.name = name if job.name == UNNAMED and name else job.name
             modified = True
+            job_events.add(p.id)
     elif state in DONE and job:
         if state == "FINISH":
             job.progress = 100
         close(job, DONE[state])
+        job_events.add(p.id)
         return True
-    percent = integer(data.get("mc_percent"))
-    if job and 0 <= percent <= 100 and job.progress != percent:
+    # A new print may still report the 100 % of the one before it.
+    stale = created and percent == 100
+    if job and 0 <= percent <= 100 and job.progress != percent and not stale:
         job.progress = percent
         modified = True
     return modified

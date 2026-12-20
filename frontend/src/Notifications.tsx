@@ -125,12 +125,20 @@ function Editor({ channel, close }: { channel?: Channel; close: () => void }) {
   );
 }
 
+/** The server's failure kind in words; older entries keep their raw name. */
+export function failure(status: string) {
+  const key = "channel_" + status;
+  return t(key) === key ? status : t(key);
+}
+
 function Status({ channel }: { channel: Channel }) {
   if (!channel.status) return null;
   const ok = channel.status === "ok";
   return (
     <span className={"badge " + (ok ? "booked" : "review")}>
-      {ok ? t("channelOk") : `${t("channelError")} · ${channel.status}`}
+      {ok
+        ? t("channelOk")
+        : `${t("channelError")} · ${failure(channel.status)}`}
     </span>
   );
 }

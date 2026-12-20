@@ -14,6 +14,8 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 
+from .net import NoRedirect
+
 REGIONS = ("eu", "us", "cn")
 API = {
     "eu": "https://api.bambulab.com",
@@ -47,13 +49,6 @@ class Tokens:
     access: str
     refresh: str
     expires: float
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Never forward the bearer token to another location."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
 
 
 opener = urllib.request.build_opener(NoRedirect)

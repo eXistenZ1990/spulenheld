@@ -117,12 +117,21 @@ export function speaks(mode: Connection, protocol?: Protocol) {
   return mode === "prusalink" ? protocol === "prusalink" : protocol === "bambu";
 }
 
-function SignIn({ onDone }: { onDone: (id: number) => void }) {
+function SignIn({
+  onDone,
+  email = "",
+  region = "eu",
+}: {
+  onDone: (id: number) => void;
+  email?: string;
+  region?: string;
+}) {
   const client = useQueryClient();
+  // An expired account signs in again with its own address and region.
   const [form, set] = useState({
-    email: "",
+    email,
     password: "",
-    region: "eu",
+    region,
     code: "",
   });
   const [codeStep, setCodeStep] = useState(false);
@@ -239,8 +248,17 @@ export function CloudAccount({
     mutationFn: (): Promise<CloudDevice[]> =>
       api(`cloud/accounts/${accountId}/devices`),
   });
+  const client = useQueryClient();
   const chosen = accounts.data?.find((a) => a.id === accountId);
   const signIn = !chosen || chosen.status === "expired";
+  // Printers still using the account refuse the removal (409).
+  const remove = useMutation({
+    mutationFn: () => api(`cloud/accounts/${accountId}`, "DELETE"),
+    onSuccess: () => {
+      onAccount(null);
+      return client.invalidateQueries({ queryKey: ["cloud-accounts"] });
+    },
+  });
   return (
     <section className="grid gap-3">
       <label>
@@ -264,7 +282,33 @@ export function CloudAccount({
       {chosen && cloudProblem({ ...chosen, message: "" }) && (
         <p role="alert">{cloudProblem({ ...chosen, message: "" })}</p>
       )}
-      {signIn && <SignIn onDone={onAccount} />}
+      {signIn && (
+        <SignIn
+          key={chosen?.id ?? "new"}
+          onDone={onAccount}
+          email={chosen?.email}
+          region={chosen?.region}
+        />
+      )}
+      {chosen && (
+        <div>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={remove.isPending}
+            onClick={() => confirm(t("cloudRemoveConfirm")) && remove.mutate()}
+          >
+            {t("cloudRemove")}
+          </Button>
+          {remove.error && (
+            <p role="alert">
+              {remove.error.message === t("conflict")
+                ? t("cloudRemoveInUse")
+                : remove.error.message}
+            </p>
+          )}
+        </div>
+      )}
       {chosen && !signIn && (
         <>
           <Button

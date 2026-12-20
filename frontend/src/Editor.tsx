@@ -76,6 +76,12 @@ export function Editor({
         }
       : {}),
   });
+  // Weight and barcodes as the form was opened. Live updates replace `row`
+  // meanwhile, so comparing with it would undo usage booked in between.
+  const [loaded] = useState(() => ({
+    remaining: row?.remaining,
+    barcodes: codes(row?.barcodes),
+  }));
   const [gross, weigh] = useState("");
   // While a catalog entry is taken over, the form is locked so the result
   // cannot overwrite newer input or be saved half-applied.
@@ -90,7 +96,7 @@ export function Editor({
         if (
           key === "barcodes" &&
           edit &&
-          codes(v[key]).join() === codes(row.barcodes).join()
+          codes(v[key]).join() === loaded.barcodes.join()
         )
           continue;
         const value = String(v[key] ?? "").trim();
@@ -112,7 +118,7 @@ export function Editor({
                   : value;
       }
       // An unchanged weight tells the server to keep usage booked meanwhile.
-      if (edit && k === "spools" && body.remaining === Number(row.remaining))
+      if (edit && k === "spools" && body.remaining === Number(loaded.remaining))
         body.loaded_remaining = body.remaining;
       return api(edit ? k + "/" + row.id : k, edit ? "PUT" : "POST", body);
     },
@@ -155,6 +161,18 @@ export function Editor({
       price: choice.price,
     }));
   }
+  // A place cannot sit inside itself or inside one of its own sub-places.
+  const inside = new Set<number>(
+    row && k === "locations" ? [Number(row.id)] : [],
+  );
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const l of data.locations)
+      if (!inside.has(Number(l.id)) && inside.has(Number(l.parent_id))) {
+        inside.add(Number(l.id));
+        grew = true;
+      }
+  }
   function field(key: string) {
     const ref = refs[key];
     const common = {
@@ -182,7 +200,7 @@ export function Editor({
           <select {...common}>
             <option value="">—</option>
             {data[ref]
-              .filter((r) => key !== "parent_id" || r.id !== row?.id)
+              .filter((r) => key !== "parent_id" || !inside.has(Number(r.id)))
               .map((r) => (
                 <option key={String(r.id)} value={Number(r.id)}>
                   {title(data, ref, r)}
@@ -202,10 +220,18 @@ export function Editor({
         ) : key === "colors" ? (
           <div className="flex gap-2">
             <input
-              aria-label={t("color_name")}
+              aria-label={t("firstColor")}
               type="color"
-              value={common.value.split(",")[0]}
-              onChange={common.onChange}
+              value={common.value.split(",")[0].trim()}
+              // Only the first color changes; further colors stay.
+              onChange={(e) =>
+                change(
+                  key,
+                  [e.target.value, ...common.value.split(",").slice(1)]
+                    .map((c) => c.trim())
+                    .join(", "),
+                )
+              }
             />
             <input
               aria-label={t("colors")}

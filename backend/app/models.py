@@ -4,7 +4,17 @@ import os
 from datetime import UTC, date, datetime
 
 from cryptography.fernet import Fernet
-from sqlalchemy import JSON, CheckConstraint, ForeignKey, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    ForeignKey,
+    UniqueConstraint,
+    event,
+    func,
+    insert,
+    select,
+    update,
+)
 from sqlalchemy.orm import Mapped as M
 from sqlalchemy.orm import mapped_column as col
 
@@ -292,6 +302,8 @@ class Event(Entity):
     kind: M[str]
     source: M[str]
     data: M[dict] = col(JSON)
+    # The app's operation id, so a replayed sync is found without scanning JSON.
+    operation: M[str | None] = col(index=True)
 
 
 class Job(Entity):
@@ -361,3 +373,50 @@ class DryingClock(Entity):
 
     __tablename__ = "drying_clock"
     tick: M[datetime]
+
+
+class IdFloor(Base):
+    """The highest id a table ever handed out, for tables SQLite would reuse.
+
+    Without AUTOINCREMENT, SQLite gives the next row the highest id in use + 1,
+    so deleting the newest place hands its id, and its printed label, to the
+    next one. Rebuilding these tables is not possible while spools and
+    products reference them, so new rows start above this floor instead.
+    PostgreSQL sequences never reuse ids.
+    """
+
+    __tablename__ = "id_floors"
+    name: M[str] = col(primary_key=True)
+    value: M[int]
+
+
+def _floor(connection, name: str) -> int | None:
+    return connection.scalar(select(IdFloor.value).where(IdFloor.name == name))
+
+
+def _above_floor(mapper, connection, target) -> None:
+    if connection.dialect.name != "sqlite" or target.id is not None:
+        return
+    table = mapper.local_table
+    top = connection.scalar(select(func.max(table.c.id))) or 0
+    floor = _floor(connection, table.name) or 0
+    if floor > top:
+        target.id = floor + 1
+
+
+def _raise_floor(mapper, connection, target) -> None:
+    if connection.dialect.name != "sqlite":
+        return
+    name = mapper.local_table.name
+    floor = _floor(connection, name)
+    if floor is None:
+        connection.execute(insert(IdFloor).values(name=name, value=target.id))
+    elif target.id > floor:
+        connection.execute(
+            update(IdFloor).where(IdFloor.name == name).values(value=target.id)
+        )
+
+
+for _model in (Brand, Product, Location):
+    event.listen(_model, "before_insert", _above_floor)
+    event.listen(_model, "after_delete", _raise_floor)

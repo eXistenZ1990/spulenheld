@@ -164,7 +164,8 @@ class SpoolOut(Spool):
 class MobileEdit(Input):
     operation: str = Field(pattern="^[a-f0-9-]{36}$")
     spool_id: int | None = Field(default=None, gt=0)
-    spool: SpoolIn
+    # loaded_remaining is the weight the app's copy held when it was edited.
+    spool: SpoolEdit
 
 
 class Receipt(Input):

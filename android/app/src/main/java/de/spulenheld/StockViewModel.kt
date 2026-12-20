@@ -11,18 +11,52 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 
 enum class Page { Connect, Inventory, Details, Form, Ams, Scan, Alerts, Profiles, Move, Nfc }
 
+/** Minimum time between two refreshes triggered by server pushes. */
+const val LIVE_REFRESH_MS = 3000L
+private const val POLL_ONLINE_MS = 60000L
+private const val POLL_OFFLINE_MS = 8000L
+private const val RECONNECT_MS = 5000L
+
+/**
+ * Passes the first value at once and then at most one value per [periodMs]; values that
+ * arrive meanwhile are merged into the latest one, so a burst ends in one more emission.
+ */
+fun <T> Flow<T>.throttled(periodMs: Long): Flow<T> = conflate().transform {
+    emit(it)
+    delay(periodMs)
+}
+
+/** What a scanned code means for the active inventory. */
+sealed interface Lookup {
+    data class Found(val page: Page) : Lookup
+
+    /** A label of the active server whose spool or location is not in the cached inventory. */
+    data object Missing : Lookup
+
+    /** Not a label of the active server. */
+    data object Foreign : Lookup
+}
+
 class ScanState {
     var selected by mutableStateOf<Int?>(null)
     var target by mutableStateOf<Int?>(null)
+
+    /** Checks a scanned code against the server [base] and the inventory; a found label is selected. */
+    fun check(raw: String, base: String?, stock: Stock): Lookup {
+        val label = base?.let { parseLabel(raw, it) } ?: return Lookup.Foreign
+        return accept(label, stock)?.let { Lookup.Found(it) } ?: Lookup.Missing
+    }
     fun accept(label: Label, stock: Stock): Page? {
         when (label) {
             is Label.Reel -> {
@@ -64,18 +98,60 @@ class StockViewModel @Inject constructor(val repo: Repository) : ViewModel() {
     var launchLabel: String? = null
     var showAlerts: String? = null
     private var watching: Job? = null
+    private var live: Job? = null
     private var syncJob: Job? = null
-    val selected get() = stock.spools.find { it.id == scan.selected }
+    private var lookup: Job? = null
+    private var visible = false
+    private var ready = false
+    val selected get() = scan.selected?.let { id ->
+        // A spool created offline keeps being found after its creation was synced.
+        val key = profile?.key
+        stock.spools.find { it.id == id } ?: key?.let { k -> stock.spools.find { it.id == repo.resolved(k, id) } }
+    }
     val writable get() = profile?.role in listOf("user", "admin")
     init {
         viewModelScope.launch {
             val available = profiles.first()
             (available.find { it.key == showAlerts } ?: available.find { it.key == repo.active() } ?: available.firstOrNull())?.let { activate(it) }
+            ready = true
+        }
+    }
+
+    /** Opens the alerts of profile [key], switching to it if another profile is active. */
+    fun openAlerts(key: String) {
+        if (profile?.key == key) {
+            scan = ScanState()
+            message = ""
+            page = Page.Alerts
+            return
+        }
+        showAlerts = key
+        // Until the start-up profile is chosen, the start-up picks it up from showAlerts.
+        if (!ready) return
+        viewModelScope.launch {
+            val target = repo.accounts().find { it.key == key }
+            if (target == null) showAlerts = null else activate(target)
+        }
+    }
+
+    /**
+     * Called by the activity when it becomes visible or hidden. The WebSocket and the
+     * polling only run while the app is visible; the background worker covers the rest.
+     */
+    fun foreground(value: Boolean) {
+        visible = value
+        if (!value) {
+            live?.cancel()
+            live = null
+        } else if (live?.isActive != true) {
+            profile?.let { goLive(it) }
         }
     }
     fun activate(p: Profile) {
         watching?.cancel()
+        live?.cancel()
         syncJob?.cancel()
+        lookup?.cancel()
         repo.select(p.key)
         profile = p
         online = false
@@ -86,34 +162,46 @@ class StockViewModel @Inject constructor(val repo: Repository) : ViewModel() {
         connection = ""
         page = if (showAlerts == p.key) Page.Alerts else Page.Inventory
         showAlerts = null
+        // The local cache is watched for as long as the profile is active, also in the background.
         watching = viewModelScope.launch {
-            launch {
-                combine(repo.observe(p.key), repo.count(p.key)) { data, n -> data to n }.collect { (data, n) ->
-                    stock = data
-                    pending = n
-                    if (data.alerts() > 0 || online) onStock?.invoke(p, data)
-                    if (launchLabel != null && (data.spools.isNotEmpty() || data.places.isNotEmpty())) {
-                        val raw = launchLabel!!
-                        launchLabel = null
-                        scanned(raw)
-                    }
+            combine(repo.observe(p.key), repo.count(p.key)) { data, n -> data to n }.collect { (data, n) ->
+                stock = data
+                pending = n
+                if (data.alerts() > 0 || online) onStock?.invoke(p, data)
+                val raw = launchLabel
+                if (raw != null && (data.spools.isNotEmpty() || data.places.isNotEmpty())) {
+                    launchLabel = null
+                    scanned(raw)
                 }
             }
+        }
+        live = null
+        if (visible) goLive(p)
+    }
+
+    /** Live updates over the WebSocket plus a slow poll as a safety net. */
+    private fun goLive(p: Profile) {
+        live = viewModelScope.launch {
             launch {
                 while (isActive) {
                     try {
-                        repo.updates(p).collectLatest { refresh() }
+                        // The server pushes on every printer progress change; bursts end in one refresh.
+                        repo.updates(p).throttled(LIVE_REFRESH_MS).collect {
+                            // A refresh already running may have read the data before this change.
+                            syncJob?.join()
+                            refresh()
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
                         online = false
                     }
-                    delay(5000)
+                    delay(RECONNECT_MS)
                 }
             }
             while (isActive) {
                 refresh()
-                delay(if (online) 60000 else 8000)
+                delay(if (online) POLL_ONLINE_MS else POLL_OFFLINE_MS)
             }
         }
     }
@@ -121,18 +209,27 @@ class StockViewModel @Inject constructor(val repo: Repository) : ViewModel() {
     fun refresh() {
         val p = profile ?: return
         if (syncJob?.isActive == true) return
-        syncJob = viewModelScope.launch {
-            try {
-                val fresh = repo.refresh(p)
-                online = true
-                connection = ""
-                onStock?.invoke(p, fresh)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                online = false
-                connection = reason(e)
+        syncJob = viewModelScope.launch { pull(p) }
+    }
+
+    /** Syncs [p] with the server; the fresh inventory, or null when the server was not reached. */
+    private suspend fun pull(p: Profile): Stock? {
+        try {
+            val fresh = repo.refresh(p)
+            online = true
+            connection = ""
+            val refused = repo.takeRejected(p.key)
+            if (refused.isNotEmpty()) {
+                message = tr("Vom Server abgelehnt und verworfen: ", "Refused by the server and discarded: ") + refused.joinToString()
             }
+            onStock?.invoke(p, fresh)
+            return fresh
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            online = false
+            connection = reason(e)
+            return null
         }
     }
     private fun reason(e: Exception) = when ((e as? HttpException)?.code()) {
@@ -178,11 +275,21 @@ class StockViewModel @Inject constructor(val repo: Repository) : ViewModel() {
             refresh()
         }
     }
+    fun unload(b: Bay) {
+        val p = profile ?: return
+        runAction {
+            repo.service(p).unload(b.id)
+            syncJob?.join()
+            refresh()
+        }
+    }
     fun forget(p: Profile) {
         runAction {
             if (p == profile) {
                 watching?.cancel()
+                live?.cancel()
                 syncJob?.cancel()
+                lookup?.cancel()
                 profile = null
                 stock = Stock()
                 page = Page.Connect
@@ -218,14 +325,39 @@ class StockViewModel @Inject constructor(val repo: Repository) : ViewModel() {
             if (parsed == null) message = tr("Ungültiger Kopplungscode", "Invalid pairing code")
             return
         }
-        val label = profile?.let { parseLabel(raw, it.url) }
-        val dest = label?.let { scan.accept(it, stock) }
-        if (dest == null) {
-            message = tr("Etikett gehört nicht zu diesem Bestand", "Label does not match this inventory")
-            page = if (profile == null) Page.Connect else Page.Inventory
-        } else {
-            page = dest
+        // The camera keeps reporting the code while it is looked up.
+        if (lookup?.isActive == true) return
+        val p = profile
+        val from = page
+        when (val result = scan.check(raw, p?.url, stock)) {
+            is Lookup.Found -> open(result.page)
+
+            Lookup.Foreign -> refuse(tr("Etikett gehört nicht zu diesem Bestand", "Label does not match this inventory"))
+
+            Lookup.Missing -> lookup = viewModelScope.launch {
+                // A spool or location created after the last sync, e.g. one just added in the web app.
+                syncJob?.join()
+                val fresh = p?.let { pull(it) }
+                // The user may have switched profile or left the scanner meanwhile.
+                if (profile != p || page != from) return@launch
+                val again = fresh?.let { scan.check(raw, p?.url, it) }
+                when {
+                    again is Lookup.Found -> open(again.page)
+                    fresh == null -> refuse(tr("Nicht im gespeicherten Bestand und Server nicht erreichbar", "Not in the saved inventory and server unreachable"))
+                    else -> refuse(tr("Spule oder Lagerort nicht gefunden", "Spool or location not found"))
+                }
+            }
         }
+    }
+    private fun open(dest: Page) {
+        message = ""
+        page = dest
+    }
+
+    /** Shows why a code was not accepted. A running scanner stays open for the next attempt. */
+    private fun refuse(reason: String) {
+        message = reason
+        if (page != Page.Scan && page != Page.Nfc) page = if (profile == null) Page.Connect else Page.Inventory
     }
 
     /** Handles a read NFC chip: an own label URI wins, otherwise the chip UID is looked up. */
@@ -234,14 +366,15 @@ class StockViewModel @Inject constructor(val repo: Repository) : ViewModel() {
         if (raw != null && p != null && parseLabel(raw, p.url) != null) return scanned(raw)
         val dest = scan.acceptTag(uid, stock)
         if (dest == null) {
-            message = if (raw != null) {
-                tr("Etikett gehört nicht zu diesem Bestand", "Label does not match this inventory")
-            } else {
-                tr("Unbekannter Chip. Bambu-Spulen einmal ins AMS legen, damit der Chip bekannt ist.", "Unknown tag. Load Bambu spools into the AMS once so the tag is known.")
-            }
-            page = if (p == null) Page.Connect else Page.Inventory
+            refuse(
+                if (raw != null) {
+                    tr("Etikett gehört nicht zu diesem Bestand", "Label does not match this inventory")
+                } else {
+                    tr("Unbekannter Chip. Bambu-Spulen einmal ins AMS legen, damit der Chip bekannt ist.", "Unknown tag. Load Bambu spools into the AMS once so the tag is known.")
+                }
+            )
         } else {
-            page = dest
+            open(dest)
         }
     }
 

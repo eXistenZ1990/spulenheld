@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import re
+import socket
 import threading
 import time
 import unicodedata
@@ -25,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from . import models as m
 from .db import engine
+from .net import NoRedirect
 
 logger = logging.getLogger(__name__)
 
@@ -71,13 +73,6 @@ def source_keys(configured: list[str]) -> dict[str, str]:
     }
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Turn redirects into HTTPError so each target is checked before use."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
 OPENER = urllib.request.build_opener(NoRedirect)
 
 
@@ -104,14 +99,47 @@ def fetch_bytes(url: str, limit: int | None = None) -> bytes:
     chunks: list[bytes] = []
     size = 0
     with open_url(url) as response:
-        while chunk := response.read(READ_CHUNK):
-            size += len(chunk)
-            if size > limit:
-                raise ValueError("download too large")
-            if time.monotonic() > deadline:
-                raise TimeoutError("download too slow")
-            chunks.append(chunk)
+        # A receive may wait TIMEOUT_SECONDS and chunk headers are read
+        # byte by byte, so a watchdog cuts the connection at the deadline.
+        cut = threading.Event()
+        watchdog = threading.Timer(
+            max(0.0, deadline - time.monotonic()), stop, (response, cut)
+        )
+        watchdog.daemon = True
+        watchdog.start()
+        try:
+            # read1 returns what one receive brings instead of a whole chunk.
+            while chunk := response.read1(READ_CHUNK):
+                size += len(chunk)
+                if size > limit:
+                    raise ValueError("download too large")
+                if time.monotonic() > deadline:
+                    raise TimeoutError("download too slow")
+                chunks.append(chunk)
+        except OSError as exc:
+            if cut.is_set():
+                raise TimeoutError("download too slow") from exc
+            raise
+        finally:
+            watchdog.cancel()
+        if cut.is_set():
+            raise TimeoutError("download too slow")
     return b"".join(chunks)
+
+
+def stop(response: Any, cut: threading.Event) -> None:
+    """Shut down the socket under a response, which ends a waiting receive."""
+    cut.set()
+    raw = getattr(getattr(response, "fp", None), "raw", None)
+    sock = getattr(raw, "_sock", None)
+    if sock is None:
+        return
+    # shutdown ends a waiting receive on Linux, close on Windows.
+    for end in (lambda: sock.shutdown(socket.SHUT_RDWR), sock.close):
+        try:
+            end()
+        except OSError:
+            pass
 
 
 def fetch(url: str) -> list[Any]:
@@ -379,17 +407,36 @@ def sync(db: Session, force: bool = False) -> bool:
         running.release()
 
 
+# After a failed refresh, wait this long before the next automatic attempt.
+RETRY_SECONDS = 6 * 3600
+attempted: float | None = None  # monotonic time of the last automatic attempt
+
+
 def due(db: Session) -> bool:
+    """A source is older than CATALOG_HOURS; failing ones wait RETRY_SECONDS.
+
+    A refused source keeps its old sync time, so without the wait every
+    hourly check would download all feeds again.
+    """
     limit = time.time() - interval() * 3600
-    synced = {s.url: s.synced for s in db.scalars(select(m.CatalogSource))}
-    return any((synced.get(url) or 0) < limit for url in urls())
+    rows = {s.url: s for s in db.scalars(select(m.CatalogSource))}
+    stale = [
+        u for u in urls() if ((rows[u].synced if u in rows else None) or 0) < limit
+    ]
+    if not stale:
+        return False
+    failing = all(u in rows and rows[u].status == "error" for u in stale)
+    waited = attempted is None or time.monotonic() - attempted >= RETRY_SECONDS
+    return not failing or waited
 
 
 def loop(stop: threading.Event) -> None:
+    global attempted
     while not stop.is_set():
         try:
             with Session(engine, expire_on_commit=False) as db:
                 if due(db):
+                    attempted = time.monotonic()
                     sync(db)
         except Exception:
             logger.exception("catalog sync failed")

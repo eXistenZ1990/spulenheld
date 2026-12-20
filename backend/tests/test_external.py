@@ -293,6 +293,11 @@ def test_large_accumulated_reports_are_clamped_not_refused(ext):
     # Moonraker resends refused amounts forever and keeps adding to them.
     answer = use(ext, ext["spools"][0], use_length=1e9)
     assert (answer.status_code, answer.json()["remaining_weight"]) == (200, 0)
+    # A spool used up is marked empty, but the printer may keep reporting it.
+    spool = ext["client"].get(ext["url"](f"spool/{ext['spools'][0]}")).json()
+    assert spool["id"] == ext["spools"][0]
+    with Session(ext["engine"]) as s:
+        assert s.get(m.Spool, ext["spools"][0]).status == "empty"
 
 
 def test_only_reading_and_booking_are_allowed(ext):
@@ -597,3 +602,15 @@ def test_binary_websocket_frames_are_ignored(ext):
         assert client.put(f"spools/{sid}", json=row).status_code == 200
         assert ws.receive_json()["payload"]["remaining_weight"] == 600
     assert ext["code"]() not in external.sockets.open
+
+
+def test_admins_see_whether_the_printer_reports(ext, monkeypatch):
+    def link():
+        rows = ext["client"].get("printers").json()["printers"]
+        return next(p for p in rows if p["id"] == ext["printer"])["external_link"]
+
+    assert link() == {"connected": False, "last": None, "base": None}
+    use(ext, ext["spools"][0], use_weight=2)
+    assert link()["last"] is not None
+    monkeypatch.setenv("PUBLIC_URL", "https://spulen.example/")
+    assert link()["base"] == "https://spulen.example"

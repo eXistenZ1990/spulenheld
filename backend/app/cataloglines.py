@@ -7,9 +7,12 @@ line is derived from the names of one manufacturer:
 
 - A name belongs to a line only from the word that names its material on
   ("PLA-CF", "Blend Silk PLA"); names without it use material and finish.
-- The color starts after the shortest prefix that other names of the same
-  material also follow with a color word. A color word follows two prefixes
-  where neither extends the other ("Black" after "PLA Basic" and "PLA Matte").
+- A line is a prefix that other names of the same material also follow
+  with a color word. A color word follows two prefixes where neither
+  extends the other ("Black" after "PLA Basic" and "PLA Matte"). Among the
+  lines that several names share, the color starts at the first color word,
+  else after the longest such line, so a plain "PLA Black" does not pull
+  "PLA Matte Black" into a line "PLA". Lines no other name shares come last.
 - Without such evidence, the longest prefix that several names share is the
   line, else a prefix followed by a color word of another material.
 
@@ -106,10 +109,18 @@ def cut(parsed: Parsed, at: int, group: Group, colors: set[str]) -> int:
     """Number of words that form the line."""
     words = parsed.words
     ks = range(at + 1, len(words))
-    for k in ks:
-        if fold(words[:k]) in group.lines:
-            return k
     shared = [k for k in ks if group.shared[fold(words[:k])] >= MIN_SHARED]
+    lined = [k for k in ks if fold(words[:k]) in group.lines]
+    # A plain "PLA Black" makes "PLA" a line as well, so a line only ends
+    # here if this name goes on with a color word ("PLA Basic | Dark Gray");
+    # else the longest line that several names share wins ("PLA Matte |
+    # Ivory White", not "PLA | Matte Ivory White").
+    backed = [k for k in lined if k in shared]
+    colored = [k for k in backed if words[k].casefold() in group.colors]
+    if colored:
+        return min(colored)
+    if backed or lined:
+        return max(backed) if backed else min(lined)
     if shared:
         return max(shared)
     return next((k for k in ks if words[k].casefold() in colors), at + 1)

@@ -6,12 +6,13 @@ Native App (Kotlin, Jetpack Compose, Material 3 mit eigenem Hell- und Dunkeldesi
 
 - Kopplung per QR-Code aus **Daten & Sicherung → App verbinden** im Web oder Anmeldung mit Benutzername und Passwort. Mehrere Serverprofile, das API-Token liegt mit einem Android-Keystore-Schlüssel verschlüsselt in Room.
 - Spulenliste mit Suche, Materialfiltern, farbigen Spulenkarten, Details, Anlegen, Bearbeiten und Wiegen (Bruttogewicht minus Leergewicht).
-- QR-Scan per Kamera: Lagerort und Spule scannen, dann **Hierhin verschieben**. Ein Spulen-QR allein öffnet die Details. Etiketten anderer Server werden abgelehnt.
+- QR-Scan per Kamera: Lagerort und Spule scannen, dann **Hierhin verschieben**. Ein Spulen-QR allein öffnet die Details. Etiketten anderer Server werden abgelehnt. Kennt der Cache eine Spule oder einen Lagerort vom eigenen Server noch nicht, lädt die App den Bestand einmal neu und sucht erneut. Nach einem Hinweis bleibt die Kamera aktiv.
 - NFC: eigene NTAG-Tags mit dem Spulenlink beschreiben und lesen. Bambu-RFID-Spulen werden nicht überschrieben, aber über die Chip-UID erkannt, sobald das AMS sie einmal gemeldet hat.
 - Etikett scannen: beim Anlegen einer Spule das Filament über den Hersteller-Barcode (EAN/UPC) oder per Texterkennung auf dem Gerät vorschlagen lassen. Unbekannte Barcodes merkt sich der Server nach der Auswahl.
-- Live-AMS-Ansicht mit Druckerbildern aus dem Serverkatalog, aktiven Plätzen, Füllständen und Klimadaten per WebSocket, Fremdspulen einem Platz zuordnen, neue RFID-Spulen anlegen.
+- Live-AMS-Ansicht mit Druckerbildern aus dem Serverkatalog, aktiven Plätzen, Füllständen und Klimadaten per WebSocket, Fremdspulen einem Platz zuordnen, neue RFID-Spulen anlegen. Bei Prusa-Druckern eine Spule einlegen oder entnehmen; von Hand zugeordnete Spulen lassen sich entnehmen.
 - Offline-Cache. Änderungen an Spulen landen in einer Warteschlange und werden bei Verbindung in Reihenfolge übertragen. Jede Änderung trägt eine Operations-ID. Wiederholungen nach Abbrüchen legen daher keine Duplikate an. Konflikte: Die letzte Änderung gewinnt, das Ereignis-Log des Servers hält jede Änderung mit Quelle `mobile` fest.
-- Warnungen als lokale Benachrichtigung, geprüft beim Öffnen und alle 15 Minuten per WorkManager. Kein Google-Push-Dienst nötig.
+- Warnungen als lokale Benachrichtigung, geprüft beim Öffnen und alle 15 Minuten per WorkManager. Kein Google-Push-Dienst nötig. Ein Tipp auf die Benachrichtigung wechselt in das passende Serverprofil.
+- WebSocket und Abfrage laufen nur, solange die App sichtbar ist. Live-Meldungen lösen höchstens alle drei Sekunden einen Abgleich aus. Im Hintergrund übernimmt WorkManager.
 
 Die App lädt die Modellbilder über das aktive Serverprofil. Bereits geladene Bilder bleiben im Arbeitsspeicher verfügbar, solange sie im Cache liegen. Bei fehlender Zuordnung oder nicht verfügbarem Bild erscheint die mitgelieferte Druckerillustration.
 
@@ -47,7 +48,7 @@ Keystores nie einchecken. In GitHub Actions dienen dafür die Secrets `ANDROID_K
 
 ## Tests
 
-- `./gradlew testDebugUnitTest`: Logik für Adressen, Etiketten, Gewichte, lokale IDs und Scan-Zustand.
+- `./gradlew testDebugUnitTest`: Logik für Adressen, Etiketten, Gewichte, Datumsangaben, lokale IDs, Scan-Zustand, Slot-Aktionen und die Drosselung der Live-Meldungen.
 - `./gradlew connectedDebugAndroidTest`: Repository (Warteschlange, Wiederholung, Token) und Compose-Tests für Kopplung und Scan-Flow gegen einen lokalen MockWebServer auf dem Gerät.
 
 Instrumentierte Tests löschen alle Serverprofile der App auf dem Testgerät. Nur auf einem eigenen Emulator ausführen, z. B.:

@@ -187,3 +187,55 @@ it("rounds weights in the check", async () => {
     await screen.findByText("S-0003 · Basic · PLA: 12,3 g da, 132 g gebraucht"),
   ).toBeTruthy();
 });
+
+it("keeps the sliced grams of unassigned filaments and can book nothing", async () => {
+  const calls: { url: string; init?: RequestInit }[] = [];
+  const unassigned: Job = {
+    ...job,
+    usage: [
+      { slot_id: 1, spool_id: 3, grams: 5 },
+      {
+        slot_id: 2,
+        spool_id: null,
+        grams: 12,
+        material: "PETG",
+        color: "#00FF00",
+      },
+    ],
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(
+        JSON.stringify(init?.method === "PUT" ? unassigned : [unassigned]),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+    }),
+  );
+  vi.stubGlobal("confirm", () => true);
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <Jobs printer={1} data={data} write />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+  fireEvent.click(await screen.findByText("Verbrauch korrigieren"));
+  const grams = screen.getAllByLabelText(
+    /Verbrauch \(g\)/,
+  ) as HTMLInputElement[];
+  expect(grams.map((g) => g.value)).toEqual(["5", "12"]);
+  expect(screen.getAllByText(/PETG #00FF00/)).toHaveLength(2);
+  fireEvent.click(screen.getByText("Nichts verbraucht"));
+  await vi.waitFor(() =>
+    expect(calls.some((c) => c.init?.method === "PUT")).toBe(true),
+  );
+  const put = calls.find((c) => c.init?.method === "PUT")!;
+  expect(JSON.parse(String(put.init?.body))).toEqual({ usage: [] });
+  // Jobs waiting for review stay listed beyond the newest ten.
+  expect(calls.some((c) => c.url.includes("booking=review"))).toBe(true);
+});

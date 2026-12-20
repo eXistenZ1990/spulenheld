@@ -76,7 +76,7 @@ LATER = {
 }
 VERSION = 3
 # Not backed up: logins, and the sampling clock, which restarts after a restore.
-SKIPPED = ("credentials", "drying_clock")
+SKIPPED = ("credentials", "drying_clock", "id_floors")
 
 
 def tables():
@@ -285,7 +285,8 @@ def restore_data(db, raw):
                 if old.exists():
                     old.rename(uploads)
                 raise
-            reports.changed()
+            # Restore writes with core statements the ORM does not see.
+            reports.changed(inventory=True)
 
 
 def interval():

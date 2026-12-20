@@ -19,6 +19,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from math import dist
+from typing import Literal
 from xml.etree import ElementTree
 
 from fastapi import APIRouter, HTTPException
@@ -76,6 +77,12 @@ class ImplicitFTPS(ftplib.FTP_TLS):
         conn, size = ftplib.FTP.ntransfercmd(self, cmd, rest)
         if getattr(self, "_prot_p", False):
             conn = self.context.wrap_socket(conn, session=self.sock.session)
+            # The data connection must come from the same printer as well.
+            try:
+                self.pin(conn.getpeercert(binary_form=True) or b"")
+            except Exception:
+                conn.close()
+                raise
         return conn, size
 
 
@@ -158,7 +165,8 @@ def filaments(archive, plate: int | None) -> list[dict]:
     chosen = next((x for x in plates if plate and index(x) == plate), None)
     if chosen is None:
         used = [x for x in plates if x.findall("filament")]
-        chosen = used[0] if len(used) == 1 or (used and plate is None) else None
+        # With several plates and no plate in the file name the print is unknown.
+        chosen = used[0] if len(used) == 1 else None
     if chosen is None:
         raise ValueError("Plate not found")
     result = []
@@ -200,13 +208,14 @@ def allocate(found: list[dict] | None, seen: list[dict], scale: float):
                 for e in free
                 if e.get("material", "").casefold() == item["type"].casefold()
             ]
+            # The color decides; a known spool only breaks ties.
             same.sort(
                 key=lambda e: (
-                    e.get("spool_id") is None,
                     dist(
                         reports.rgb(e.get("color") or "#808080"),
                         reports.rgb(item["color"] or "#808080"),
                     ),
+                    e.get("spool_id") is None,
                 )
             )
             match = same[0] if same else None
@@ -224,6 +233,68 @@ def allocate(found: list[dict] | None, seen: list[dict], scale: float):
             }
         )
     return usage, complete
+
+
+SAME_COLOR = 65  # RGB distance below which two trays hold the same color
+
+
+def similar(a: dict, b: dict) -> bool:
+    if a.get("material", "").casefold() != b.get("material", "").casefold():
+        return False
+    if not a.get("color") or not b.get("color"):
+        return True
+    return dist(reports.rgb(a["color"]), reports.rgb(b["color"])) < SAME_COLOR
+
+
+def spread(usage: list[dict], seen: list[dict], capacity: dict[int, float]):
+    """Split a filament over identical spools that ran one after the other.
+
+    Auto refill and a spool swap at runout feed one filament from several
+    spools. Each spool in the order the print used it takes what it holds; the
+    last one takes the rest. capacity lists the spools whose stored weight
+    limits this; spools weighed by the AMS are left out and take the rest.
+    """
+    capacity = dict(capacity)
+    taken = {(e["slot_id"], e["spool_id"]) for e in usage}
+    result = []
+    for entry in usage:
+        sid, grams = entry["spool_id"], entry["grams"]
+        if sid is None or not grams or grams <= capacity.get(sid, grams):
+            result.append(entry)
+            continue
+        start = next(
+            i
+            for i, e in enumerate(seen)
+            if (e["slot_id"], e["spool_id"]) == (entry["slot_id"], sid)
+        )
+        chain = [seen[start]] + [
+            e
+            for e in seen[start + 1 :]
+            if e["spool_id"] is not None
+            and (e["slot_id"], e["spool_id"]) not in taken
+            and similar(e, seen[start])
+        ]
+        rest = grams
+        for i, e in enumerate(chain):
+            last = i == len(chain) - 1
+            share = rest if last else min(rest, capacity.get(e["spool_id"], rest))
+            share = round(max(share, 0.0), 2)
+            taken.add((e["slot_id"], e["spool_id"]))
+            if share or last:
+                result.append(
+                    {
+                        **entry,
+                        "slot_id": e["slot_id"],
+                        "spool_id": e["spool_id"],
+                        "grams": share,
+                    }
+                )
+            if e["spool_id"] in capacity:
+                capacity[e["spool_id"]] -= share
+            rest = round(rest - share, 2)
+            if not rest:
+                break
+    return result
 
 
 Reader = Callable[[str, str], list[dict]]
@@ -278,6 +349,7 @@ def event(db, spool, kind, job, grams, user=None, source="auto_print"):
 
 def consume(spool, grams):
     spool.remaining = round(max(0.0, spool.remaining - grams), 2)
+    reports.settle(spool, returned=grams < 0)
 
 
 busy: set[int] = set()
@@ -335,26 +407,65 @@ def run(job_id, fetch):
         read = None if moved else reader(p, fetch)
         file, name = job.file, job.name
         scale = 1.0 if job.state == "finished" else job.progress / 100
-    found = None
-    if read and scale > 0:
-        try:
-            found = read(file, name)
-        except Exception:  # noqa: BLE001 - the job stays open for manual review
-            logger.info("No slicing data for job %s", job_id)
-    usage, complete = allocate(found, seen, scale)
+        # Sliced data read at print start for this very file and name.
+        check = job.check or {}
+        sliced = check.get("sliced") if check.get("source") == [file, name] else None
+    found: list[dict] | None = None
+    if scale <= 0:
+        # Cancelled before any filament was printed: nothing to book or review.
+        usage = [
+            {"slot_id": e["slot_id"], "spool_id": e["spool_id"], "grams": 0}
+            for e in seen
+        ]
+        complete, found = True, []
+    else:
+        if sliced is not None and not moved:
+            found = sliced
+        elif read:
+            try:
+                found = read(file, name)
+            except Exception:  # noqa: BLE001 - the job stays open for manual review
+                logger.info("No slicing data for job %s", job_id)
+        usage, complete = allocate(found, seen, scale)
     with reports.lock, Session(engine) as db:
         job = db.get(m.Job, job_id)
         if not job or job.booking != "pending":
             return
+        p = db.get(m.Printer, job.printer_id)
+        spools = {
+            e["spool_id"]: db.get(m.Spool, e["spool_id"]) for e in seen if e["spool_id"]
+        }
+        weighed = {k for k, v in spools.items() if v and estimated(db, p, v)}
+        capacity = {k: v.remaining for k, v in spools.items() if v and k not in weighed}
+        usage = spread(usage, seen, capacity)
         for entry in usage:
-            spool = db.get(m.Spool, entry["spool_id"]) if entry["spool_id"] else None
+            spool = spools.get(entry["spool_id"]) if entry["spool_id"] else None
             if spool and entry["grams"]:
-                consume(spool, entry["grams"])
+                before = spool.remaining
+                # The AMS estimate already took this print off the spool.
+                if entry["spool_id"] not in weighed:
+                    consume(spool, entry["grams"])
+                entry["taken"] = (
+                    entry["grams"]
+                    if entry["spool_id"] in weighed
+                    else round(before - spool.remaining, 2)
+                )
                 event(db, spool, "printed", job, entry["grams"])
         job.usage = usage
         job.booking = "booked" if complete and found is not None else "review"
         db.commit()
         reports.changed()
+
+
+def estimated(db, p: m.Printer | None, spool: m.Spool) -> bool:
+    """Whether the AMS estimate of the spool's tray sets its weight."""
+    if p is None or not spool.slot_id or not spool.tray_uuid:
+        return False
+    slot = db.get(m.Slot, spool.slot_id)
+    report = (slot.report if slot else None) or {}
+    return report.get("uuid") == spool.tray_uuid.upper() and reports.estimates(
+        p, report
+    )
 
 
 def book_pending(pid: int) -> None:
@@ -431,13 +542,16 @@ def inspect(job_id: int, fetch, pause) -> dict | None:
         read = reader(p, fetch)
     if read is None:
         return None
-    found = planned(job_id, read, pause)
+    found, source = planned(job_id, read, pause)
     if found is None:
         return {"status": "unknown", "reason": "file", "items": []}
-    return evaluate(found, loaded, *reserve)
+    # The booking reuses what was read here instead of downloading again.
+    return {**evaluate(found, loaded, *reserve), "sliced": found, "source": source}
 
 
-def planned(job_id: int, read: Reader, pause) -> list[dict] | None:
+def planned(
+    job_id: int, read: Reader, pause
+) -> tuple[list[dict] | None, list[str] | None]:
     """Sliced filaments of the job. A file that is still being uploaded gets one retry.
 
     File and name are read before each attempt: early reports may not carry them yet.
@@ -448,13 +562,13 @@ def planned(job_id: int, read: Reader, pause) -> list[dict] | None:
         with Session(engine) as db:
             job = db.get(m.Job, job_id)
             if job is None:
-                return None
+                return None, None
             file, name = job.file, job.name
         try:
-            return read(file, name)
+            return read(file, name), [file, name]
         except Exception:  # noqa: BLE001 - reported as an unknown check
             logger.info("No slicing data for the check of %s", name or file)
-    return None
+    return None, None
 
 
 def occupied(db, pid: int) -> list[dict]:
@@ -566,10 +680,18 @@ def present(job, cost=None):
 
 
 @router.get("/jobs")
-def listing(db: DB, user: Viewer, printer_id: int | None = None, limit: int = 50):
+def listing(
+    db: DB,
+    user: Viewer,
+    printer_id: int | None = None,
+    limit: int = 50,
+    booking: Literal["open", "pending", "booked", "review"] | None = None,
+):
     query = select(m.Job).order_by(m.Job.id.desc()).limit(max(1, min(limit, 500)))
     if printer_id:
         query = query.filter_by(printer_id=printer_id)
+    if booking:
+        query = query.filter_by(booking=booking)
     jobs = list(db.scalars(query))
     prices = costs.job_costs(db, jobs)
     return [present(j, prices[j.id]) for j in jobs]
@@ -593,26 +715,39 @@ def correct(job_id: int, body: Correction, db: DB, user: Editor):
             raise HTTPException(404)
         if job.state == "running" or job.booking == "pending":
             raise HTTPException(409)
+        # What the booking actually took off each spool; a spool that ran
+        # empty took less than its grams.
         before: dict[int, float] = defaultdict(float)
         for entry in job.usage:
             if entry.get("spool_id"):
-                before[entry["spool_id"]] += entry.get("grams") or 0
+                before[entry["spool_id"]] += entry.get("taken", entry.get("grams") or 0)
         after: dict[int, float] = defaultdict(float)
         for use in body.usage:
             after[use.spool_id] += use.grams
         slots = {e.get("spool_id"): e.get("slot_id") for e in job.usage}
+        taken: dict[int, float] = {}
         for spool_id in sorted(before.keys() | after.keys()):
             spool = db.get(m.Spool, spool_id)
             if spool is None:
                 if spool_id in after:
                     raise HTTPException(404)
                 continue
-            delta = round(after[spool_id] - before[spool_id], 2)
+            wanted = after.get(spool_id, 0.0)
+            delta = round(wanted - before.get(spool_id, 0.0), 2)
+            old = spool.remaining
             if delta:
                 consume(spool, delta)
-                event(db, spool, "corrected", job, after[spool_id], user.id, "manual")
+                event(db, spool, "corrected", job, wanted, user.id, "manual")
+            taken[spool_id] = round(
+                before.get(spool_id, 0.0) + old - spool.remaining, 2
+            )
         job.usage = [
-            {"slot_id": slots.get(k), "spool_id": k, "grams": round(v, 2)}
+            {
+                "slot_id": slots.get(k),
+                "spool_id": k,
+                "grams": round(v, 2),
+                "taken": taken.get(k, round(v, 2)),
+            }
             for k, v in after.items()
         ]
         job.booking = "booked"

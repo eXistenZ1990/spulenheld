@@ -19,7 +19,7 @@ def ensure_unique(db, product_id: int | None, codes: list[str]) -> None:
         return
     for other in db.scalars(select(m.Product)):
         if other.id != product_id and wanted & {s.gtin(c) for c in other.barcodes}:
-            raise HTTPException(409)
+            raise HTTPException(409, "conflict_barcode")
 
 
 @router.post("/products/{item_id}/barcodes", response_model=s.ProductOut)

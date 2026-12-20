@@ -23,15 +23,31 @@ DEVICE = {
     "model": "Filament inventory",
 }
 SUMMARY = {
-    "count": ("Spulen", None, "spools", None),
-    "grams": ("Filament gesamt", "weight", "g", None),
-    "value": ("Bestandswert", "monetary", "EUR", None),
-    "cost_today": ("Heute verdruckt", "monetary", "EUR", "mdi:cash-minus"),
-    "cost_30d": ("Verdruckt 30 Tage", "monetary", "EUR", "mdi:cash-multiple"),
-    "low": ("Fast leere Spulen", None, None, "mdi:alert"),
-    "dry": ("Trocknung fällig", None, None, "mdi:water-alert"),
-    "shopping": ("Nachkaufen", None, None, "mdi:cart"),
+    "count": ("Spulen|Spools", None, "spools", None),
+    "grams": ("Filament gesamt|Filament total", "weight", "g", None),
+    "value": ("Bestandswert|Stock value", "monetary", "EUR", None),
+    "cost_today": (
+        "Heute verdruckt|Printed today",
+        "monetary",
+        "EUR",
+        "mdi:cash-minus",
+    ),
+    "cost_30d": (
+        "Verdruckt 30 Tage|Printed in 30 days",
+        "monetary",
+        "EUR",
+        "mdi:cash-multiple",
+    ),
+    "low": ("Fast leere Spulen|Spools running low", None, None, "mdi:alert"),
+    "dry": ("Trocknung fällig|Drying due", None, None, "mdi:water-alert"),
+    "shopping": ("Nachkaufen|To buy", None, None, "mdi:cart"),
 }
+
+
+def named(text: str) -> str:
+    """German|English text in the language of the notifications."""
+    german, english = text.split("|")
+    return english if os.getenv("NOTIFY_LANGUAGE", "de") == "en" else german
 
 
 def place(locations, lid):
@@ -83,7 +99,7 @@ def messages(summary, spools, prefix, base):
     out = []
     for key, (name, device_class, unit, icon) in SUMMARY.items():
         config = {
-            "name": name,
+            "name": named(name),
             "unique_id": f"spulenheld_{key}",
             "object_id": f"spulenheld_{key}",
             "state_topic": f"{base}/summary",
@@ -130,6 +146,9 @@ def removals(stale, prefix, base):
     return out
 
 
+REPUBLISH_SECONDS = 300
+
+
 class Publisher:
     def __init__(self, client=None):
         prefix = os.getenv("HA_DISCOVERY_PREFIX") or "homeassistant"
@@ -138,11 +157,24 @@ class Publisher:
         self.known: set[int] = set()
         self.sent: dict[str, str] = {}
         self.client = client or mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+        self.stock = -1  # inventory counter of the last publish; -1 forces one
+        self.last = 0.0
+
+    def due(self, now: float) -> bool:
+        """Publish after inventory changes, a reconnect or every five minutes.
+
+        Printer telemetry does not change any sensor, so it triggers nothing.
+        """
+        return reports.stock != self.stock or now - self.last >= REPUBLISH_SECONDS
+
+    def published_at(self, now: float) -> None:
+        self.stock, self.last = reports.stock, now
 
     def connected(self, client, userdata, flags, reason, properties=None):
         if reason.is_failure:
             return
         self.sent = {}
+        self.stock = -1  # a restarted broker lost the retained states
         client.publish(f"{self.base}/status", "online", qos=1, retain=True)
         # Retained discovery configs reveal spools published before a restart.
         client.subscribe(f"{self.prefix}/sensor/+/config")
@@ -178,14 +210,11 @@ class Publisher:
         port = int(os.getenv("HA_MQTT_PORT") or (8883 if tls else 1883))
         client.connect_async(os.environ["HA_MQTT_HOST"], port, keepalive=60)
         client.loop_start()
-        version, last = -1, 0.0
         try:
             while not stop.wait(5):
-                if not client.is_connected():
+                if not client.is_connected() or not self.due(time.monotonic()):
                     continue
-                if reports.version == version and time.monotonic() - last < 300:
-                    continue
-                version, last = reports.version, time.monotonic()
+                self.published_at(time.monotonic())
                 try:
                     with Session(engine) as db:
                         self.publish(*state(db))

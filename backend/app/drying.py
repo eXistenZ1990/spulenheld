@@ -20,6 +20,7 @@ from . import models as m
 from . import reports
 from .auth import DB, Editor, Viewer
 from .db import engine
+from .pricing import price_lock
 from .printers import admin
 from .schemas import Input, PastDate
 
@@ -37,6 +38,14 @@ DEFAULTS = {
     "PA": 5,
     "PC": 5,
     "PVA": 3,
+    # Added later (migration e5a1c8d3f604); PPA and Nylon are polyamides too,
+    # BVOH dissolves in water like PVA.
+    "PPA": 5,
+    "NYLON": 5,
+    "BVOH": 3,
+    "PVB": 14,
+    "TPE": 10,
+    "PEBA": 10,
 }
 # Fallbacks while no Limits row exists yet; they match overview.Thresholds.
 DEFAULT_HUMIDITY = 4
@@ -191,13 +200,19 @@ def newest(db: Session, spool_id: int) -> dt.date | None:
 def record(
     db: Session, spool: m.Spool, user_id: int | None, entry: dict, event: bool = True
 ) -> m.Drying:
-    """Store a drying; the newest one resets the time in air."""
+    """Store a drying; the newest one restarts the time in air.
+
+    It restarts at the hours since its date, as the spool form does, but a
+    back-dated drying never adds time beyond what was counted. A drying
+    dated today has just finished.
+    """
     latest = newest(db, spool.id)
     row = m.Drying(spool_id=spool.id, user_id=user_id, **entry)
     db.add(row)
     if latest is None or row.date >= latest:
         spool.dried = row.date
-        restart(spool, 0.0)
+        hours = 0.0 if row.date >= dt.date.today() else since(spool)
+        restart(spool, min(spool.exposed_hours or 0.0, hours))
     if event:
         db.add(
             m.Event(
@@ -214,6 +229,7 @@ def record(
                     "hours": row.hours,
                     "temp": row.temp,
                     "dryer": row.dryer,
+                    **price_lock(db, spool),
                 },
             )
         )
@@ -224,10 +240,10 @@ def edited(db: Session, spool: m.Spool, before: dict, user_id: int | None) -> No
     """Apply drying rules after the spool form saved `spool`.
 
     `before` holds "opened" and "dried" as they were, empty for a new spool.
-    A newer "dried" date counts as a drying without details. Both a drying
-    and a spool opened now start with the time since max(opened, dried),
-    as the form only knows days. A corrected opening date can only shorten
-    the time in air: time already spent in dry storage cannot be told apart.
+    A newer "dried" date counts as a drying without details (see `record`).
+    A spool opened now starts with the time since max(opened, dried), as the
+    form only knows days. A corrected opening date can only shorten the time
+    in air: time already spent in dry storage cannot be told apart.
     """
     old = before.get("dried")
     newer = spool.dried is not None and (old is None or spool.dried > old)
@@ -240,8 +256,10 @@ def edited(db: Session, spool: m.Spool, before: dict, user_id: int | None) -> No
         spool.dried = latest
     if not spool.opened:
         return
-    if newer or before.get("opened") is None:
+    if before.get("opened") is None:
         restart(spool, since(spool))
+    elif newer:
+        return  # `record` restarted the time in air
     elif spool.opened != before["opened"]:
         restart(spool, min(spool.exposed_hours, since(spool)))
 
@@ -358,10 +376,11 @@ def replace(body: LimitsIn, user: Viewer, db: DB):
     admin(user)
     table = {item.material.upper(): item.days for item in body.items}
     if len(table) != len(body.items):
-        raise HTTPException(422, "duplicate material")
+        raise HTTPException(422, "conflict_material")
     with reports.lock:
         db.execute(delete(m.DryingLimit))
         db.add_all(m.DryingLimit(material=k, days=v) for k, v in table.items())
         db.commit()
-    reports.changed()
+    # The bulk delete bypasses the ORM, so say that deadlines changed.
+    reports.changed(inventory=True)
     return listed(table)

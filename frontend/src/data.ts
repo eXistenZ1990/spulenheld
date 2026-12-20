@@ -7,6 +7,7 @@ import { checkLabels } from "./checkLabels";
 import { externalLabels } from "./externalLabels";
 import { prusaLabels } from "./prusaLabels";
 import { dryingLabels } from "./dryingLabels";
+import { accountLabels } from "./accountLabels";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 export const sections = ["spools", "products", "brands", "locations"] as const;
@@ -36,6 +37,7 @@ const labels: Record<string, string> = {
   ...externalLabels,
   ...prusaLabels,
   ...dryingLabels,
+  ...accountLabels,
   spools: "Spulen|Spools",
   products: "Filamente|Filaments",
   brands: "Marken|Brands",
@@ -70,6 +72,11 @@ const labels: Record<string, string> = {
   drying_temp: "Trocknung (°C)|Drying (°C)",
   drying_hours: "Trocknung (h)|Drying (h)",
   image_url: "Bild-URL|Image URL",
+  website: "Webseite|Website",
+  tray_uuid: "Bambu-Spulen-ID (RFID)|Bambu spool ID (RFID)",
+  tag_uid: "Chip-UID|Tag UID",
+  tray_info_idx: "Bambu-Filamentprofil|Bambu filament profile",
+  firstColor: "Erste Farbe|First color",
   barcodes:
     "Barcodes (EAN/UPC, kommagetrennt)|Barcodes (EAN/UPC, comma-separated)",
   description: "Beschreibung|Description",
@@ -79,6 +86,10 @@ const labels: Record<string, string> = {
   empty: "Leer|Empty",
   archived: "Archiviert|Archived",
   addspools: "Spule anlegen|Add spool",
+  tagChoice:
+    "Spule mit Tag erkannt. Ordne eine vorhandene Spule zu oder lege eine neue an.|Tagged spool detected. Link an existing spool or create a new one.",
+  createFromTag: "Neue Spule aus dem Tag anlegen|Create spool from the tag",
+  unloadSlot: "Slot {} entnehmen|Take out of slot {}",
   addbrands: "Marke anlegen|Add brand",
   addproducts: "Filament anlegen|Add filament",
   addlocations: "Lagerort anlegen|Add location",
@@ -99,6 +110,8 @@ const labels: Record<string, string> = {
   hint: "Mindestens 10 Zeichen|At least 10 characters",
   logout: "Abmelden|Sign out",
   allMaterials: "Alle Materialien|All materials",
+  inStockOnly: "Vorrätig|In stock",
+  allStatuses: "Alle Status|All statuses",
   search: "Suchen …|Search …",
   edit: "Bearbeiten|Edit",
   save: "Speichern|Save",
@@ -109,6 +122,19 @@ const labels: Record<string, string> = {
     "Speichern fehlgeschlagen. Prüfe deine Eingaben.|Could not save. Check your input.",
   conflict:
     "Eintrag ist doppelt, wird verwendet oder erzeugt einen Kreislauf.|Duplicate, referenced entry or circular link.",
+  conflict_duplicate:
+    "Ein Eintrag mit diesem Namen oder dieser Kennung existiert schon.|An entry with this name or identifier already exists.",
+  conflict_in_use:
+    "Der Eintrag wird noch verwendet, etwa von Filamenten oder Spulen.|The entry is still in use, for example by filaments or spools.",
+  conflict_cycle:
+    "Ein Lagerort kann nicht in sich selbst liegen.|A place cannot lie inside itself.",
+  conflict_slot:
+    "Die Spule steckt im Drucker. Entnimm sie zuerst.|The spool is in a printer. Take it out first.",
+  conflict_barcode:
+    "Dieser Barcode gehört schon zu einem anderen Filament.|This barcode already belongs to another filament.",
+  invalidFields: "Bitte prüfen:|Please check:",
+  conflict_material:
+    "Jedes Material darf nur einmal vorkommen (Groß-/Kleinschreibung zählt nicht).|Each material may appear only once (case does not matter).",
   failed: "Daten konnten nicht geladen werden.|Unable to load data.",
   retry: "Erneut versuchen|Retry",
   auth: "Anmeldung fehlgeschlagen.|Sign-in failed.",
@@ -189,6 +215,9 @@ i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 });
 export const t = (key: string): string => i18n.t(key);
+/** Window event fired when the server no longer accepts the sign-in. */
+export const EXPIRED = "spulenheld:expired";
+
 export function clearCache() {
   for (const key of Object.keys(localStorage))
     if (key.startsWith("sh:") || key === "offlineUser")
@@ -228,25 +257,40 @@ export async function api(
     }
     throw error;
   }
-  if (res.status === 401 && path !== "login") {
+  // An expired sign-in asks for the password again without leaving the page,
+  // so open forms keep their input.
+  if (
+    res.status === 401 &&
+    !["login", "setup", "account/password"].includes(path)
+  ) {
     clearCache();
-    location.reload();
+    window.dispatchEvent(new Event(EXPIRED));
   }
   if (!res.ok) {
-    // Cloud and catalog errors carry a translatable detail such as "cloud_blocked".
-    const detail = await res
-      .json()
-      .then((body) => body?.detail)
-      .catch(() => null);
+    // Cloud, catalog and conflict errors carry a translatable detail such
+    // as "cloud_blocked"; invalid input lists the fields.
+    const body = await res.json().catch(() => null);
+    const detail = body?.detail;
+    const fields: unknown = body?.fields;
+    if (res.status === 422 && Array.isArray(fields) && fields.length)
+      throw new Error(
+        t("invalidFields") +
+          " " +
+          fields.map((f) => t(String(f)).replace(/ \(.*\)$/, "")).join(", "),
+      );
     throw new Error(
       t(
-        typeof detail === "string" && /^(cloud|catalog)_/.test(detail)
+        typeof detail === "string" &&
+          /^(cloud|catalog|conflict)_/.test(detail) &&
+          detail in labels
           ? detail
           : res.status === 409
             ? "conflict"
-            : res.status === 401
-              ? "auth"
-              : "error",
+            : res.status === 429
+              ? "tooManyTries"
+              : res.status === 401
+                ? "auth"
+                : "error",
       ),
     );
   }
@@ -266,6 +310,36 @@ export async function api(
   }
   return result;
 }
+/** A place and every place inside it, at any depth. */
+export function within(data: Inventory, id: Value): Set<number> {
+  const ids = new Set<number>([Number(id)]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const l of data.locations)
+      if (!ids.has(Number(l.id)) && ids.has(Number(l.parent_id))) {
+        ids.add(Number(l.id));
+        grew = true;
+      }
+  }
+  return ids;
+}
+
+/** An image address the page may load: http(s) only, never script or data. */
+export function safeImage(url: unknown): string | undefined {
+  try {
+    const parsed = new URL(String(url));
+    return ["http:", "https:"].includes(parsed.protocol)
+      ? parsed.href
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Spools that count as stock: usable and not empty, the dashboard's rule. */
+export const inStock = (r: Row) =>
+  !["archived", "empty"].includes(String(r.status)) && Number(r.remaining) > 0;
+
 export function lookup(data: Inventory, k: Section, id: Value) {
   return data[k].find((r) => r.id === Number(id));
 }

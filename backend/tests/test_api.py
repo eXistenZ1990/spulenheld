@@ -294,6 +294,20 @@ def test_mobile_pairing_and_retry(client):
     assert client.get("spools/1").json()["remaining"] == 300
     events = client.get("spools/1/events").json()
     assert len(events) == 2 and events[0]["source"] == "mobile"
+    # The replay check looks the operation up in an indexed column.
+    from app import models as m
+
+    with next(app.dependency_overrides[database]()) as db:
+        ops = db.query(m.Event.operation).filter(m.Event.source == "mobile").all()
+        assert ("b" * 36,) in ops
+    # A queued app edit made before a booking keeps the booked weight.
+    booked = dict(client.get("spools/1").json(), remaining=250)
+    body = {k: booked[k] for k in payload["spool"]}
+    assert client.put("spools/1", json=body).status_code == 200
+    payload["operation"] = "c" * 36
+    payload["spool"].update(notes="from the app", loaded_remaining=300)
+    assert client.post("mobile/sync", json=payload, headers=header).status_code == 200
+    assert client.get("spools/1").json()["remaining"] == 250
     second = client.post("mobile/pair").json()["code"]
     client.post("logout")
     assert client.post("mobile/exchange", json={"code": second}).status_code == 401
@@ -460,3 +474,82 @@ def test_restore_fills_the_filament_reserve_of_older_backups(client):
     limits = client.get("overview").json()["limits"]
     assert limits["grams"] == 50
     assert (limits["reserve_pct"], limits["reserve_grams"]) == (10, 10)
+
+
+@pytest.mark.parametrize("fmt", ["csv", "json"])
+def test_reimporting_rfid_spools_clears_taken_tag_ids(client, fmt):
+    prepare_stock(client)
+    tags = {"tray_uuid": "A" * 32, "tag_uid": "04AABBCC", "nfc_id": "nfc-1"}
+    base = {"initial": 1000, "remaining": 800, "tare": 200, "product_id": 1}
+    assert client.post("spools", json=base | tags).status_code == 201
+    raw = client.get("export/" + fmt).content
+    result = client.post(
+        f"import/{fmt}?preview=false",
+        headers={"Content-Type": "application/octet-stream"},
+        content=raw,
+    )
+    assert result.status_code == 200 and result.json()["spools"] == 2
+    spools = client.get("spools").json()
+    assert len(spools) == 4
+    tagged = [s["id"] for s in spools if s["tag_uid"] or s["tray_uuid"] or s["nfc_id"]]
+    assert tagged == [2]
+
+
+def test_tag_ids_repeated_within_one_import_are_kept_once(client):
+    import json
+
+    data = {
+        "brands": [{"id": 1, "name": "B"}],
+        "locations": [],
+        "products": [
+            {
+                "id": 1,
+                "brand_id": 1,
+                "name": "P",
+                "material": "PLA",
+                "colors": ["#123456"],
+            }
+        ],
+        "spools": [
+            {
+                "id": n,
+                "product_id": 1,
+                "initial": 1000,
+                "remaining": 500,
+                "tare": 200,
+                "tag_uid": "04AABBCC",
+                "nfc_id": f"nfc-{n}",
+            }
+            for n in (1, 2)
+        ],
+    }
+    result = client.post(
+        "import/json?preview=false",
+        headers={"Content-Type": "application/octet-stream"},
+        content=json.dumps(data).encode(),
+    )
+    assert result.status_code == 200
+    spools = sorted(client.get("spools").json(), key=lambda s: s["id"])
+    assert [(s["tag_uid"], s["nfc_id"]) for s in spools] == [
+        ("04AABBCC", "nfc-1"),
+        (None, "nfc-2"),
+    ]
+
+
+def test_conflicts_name_their_reason(client):
+    client.post("brands", json={"name": "Same"})
+    duplicate = client.post("brands", json={"name": "Same"})
+    assert (duplicate.status_code, duplicate.json()["detail"]) == (
+        409,
+        "conflict_duplicate",
+    )
+    client.post(
+        "products",
+        json={"name": "Basic", "brand_id": 1, "material": "PLA", "colors": ["#FFFFFF"]},
+    )
+    used = client.delete("brands/1")
+    assert (used.status_code, used.json()["detail"]) == (409, "conflict_in_use")
+    client.post("locations", json={"name": "A"})
+    client.post("locations", json={"name": "B", "parent_id": 1})
+    cycle = client.put("locations/1", json={"name": "A", "parent_id": 2})
+    assert (cycle.status_code, cycle.json()["detail"]) == (409, "conflict_cycle")

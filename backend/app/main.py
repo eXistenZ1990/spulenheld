@@ -14,6 +14,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from . import (
+    auth,
     backups,
     barcodes,
     catalog,
@@ -70,7 +71,12 @@ app = FastAPI(lifespan=startup, title="Spulenheld", version="1.0")
 
 @app.exception_handler(IntegrityError)
 async def conflict(request, exc):
-    return JSONResponse({"detail": "conflict"}, 409)
+    # SQLite and PostgreSQL name the broken constraint differently.
+    text = str(exc.orig).lower()
+    used = "foreign key" in text or getattr(exc.orig, "sqlstate", "") == "23503"
+    return JSONResponse(
+        {"detail": "conflict_in_use" if used else "conflict_duplicate"}, 409
+    )
 
 
 @app.exception_handler(RequestValidationError)
@@ -86,6 +92,9 @@ async def headers(request: Request, call_next):
     ):
         return JSONResponse({"detail": "cross-site"}, 403)
     response = await call_next(request)
+    renewed = getattr(request.state, "renewed", None)
+    if renewed:
+        auth.session_cookie(response, renewed)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     if request.url.path.startswith("/api") and "Cache-Control" not in response.headers:
@@ -106,6 +115,7 @@ def record(db, spool, user, kind, operation=None):
             user_id=user.id,
             kind=kind,
             source="mobile" if operation else "manual",
+            operation=operation,
             data={
                 **({"operation": operation} if operation else {}),
                 "location_id": spool.location_id,
@@ -150,7 +160,7 @@ def register(model, schema, output):
             seen = {row.id}
             while parent is not None:
                 if parent in seen:
-                    raise HTTPException(409)
+                    raise HTTPException(409, "conflict_cycle")
                 seen.add(parent)
                 parent = find(db, parent).parent_id
         values = body.model_dump(exclude={"loaded_remaining"})
@@ -175,7 +185,7 @@ def register(model, schema, output):
                 or body.tray_uuid != row.tray_uuid
                 or body.product_id != row.product_id
             ):
-                raise HTTPException(409)
+                raise HTTPException(409, "conflict_slot")
             if body.location_id:
                 row.removed = False
             if row.location_id != body.location_id:
@@ -206,7 +216,7 @@ def register(model, schema, output):
                     select(m.Event.spool_id).where(
                         m.Event.user_id == user.id,
                         m.Event.source == "mobile",
-                        m.Event.data["operation"].as_string() == body.operation,
+                        m.Event.operation == body.operation,
                     )
                 )
                 if previous:
@@ -243,7 +253,7 @@ def register(model, schema, output):
             row = find(db, item_id)
             if isinstance(row, m.Spool):
                 if row.slot_id:
-                    raise HTTPException(409)
+                    raise HTTPException(409, "conflict_slot")
                 record(db, row, user, "deleted")
             db.delete(row)
             db.commit()

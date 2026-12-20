@@ -5,6 +5,7 @@ import { Download, QrCode, HardDrive, FileUp, Smartphone } from "lucide-react";
 import { api, clearCache, t, title, type Inventory } from "./data";
 import { Button } from "./ui/button";
 import { Notifications } from "./Notifications";
+import { OwnPassword, Users } from "./Accounts";
 
 export function Labels({ data }: { data: Inventory }) {
   const { kind = "spools", id } = useParams();
@@ -508,7 +509,7 @@ function Pairing() {
     </article>
   );
 }
-export function Tools({ role }: { role: string }) {
+export function Tools({ role, username }: { role: string; username: string }) {
   return (
     <div className="dashboard">
       <h1>{t("tools")}</h1>
@@ -546,9 +547,11 @@ export function Tools({ role }: { role: string }) {
             </label>
           </article>
           <Transfer write={role !== "reader"} />
+          <OwnPassword />
         </div>
         {role === "admin" && (
           <div className="grid gap-5 content-start">
+            <Users me={username} />
             <Restore />
             <Notifications />
           </div>

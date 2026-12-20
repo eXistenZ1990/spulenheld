@@ -146,7 +146,9 @@ def ledger(db, tz: ZoneInfo, spools: dict, products: dict) -> Ledger:
     return Ledger(uses, dict(states))
 
 
-_cache: dict[tuple, Ledger] = {}
+# The newest ledger per time zone: the browser's and TZ usually differ.
+_cache: dict[str, tuple[tuple, Ledger]] = {}
+ZONES_CACHED = 4
 _cache_lock = threading.Lock()
 
 
@@ -159,7 +161,8 @@ def cached_ledger(db, tz: ZoneInfo, spools: dict, products: dict) -> Ledger:
     newest, count = db.execute(select(func.max(m.Event.id), func.count())).one()
     key = (
         id(db.get_bind()),
-        reports.version,
+        # Printer telemetry leaves the ledger alone; restores raise this too.
+        reports.stock,
         tz.key,
         newest,
         count,
@@ -174,12 +177,15 @@ def cached_ledger(db, tz: ZoneInfo, spools: dict, products: dict) -> Ledger:
         tuple(sorted((p.id, p.price) for p in products.values())),
     )
     with _cache_lock:
-        if key in _cache:
-            return _cache[key]
+        hit = _cache.get(tz.key)
+        if hit and hit[0] == key:
+            return hit[1]
     book = ledger(db, tz, spools, products)
     with _cache_lock:
-        _cache.clear()
-        _cache[key] = book
+        _cache.pop(tz.key, None)
+        _cache[tz.key] = (key, book)
+        while len(_cache) > ZONES_CACHED:
+            _cache.pop(next(iter(_cache)))
     return book
 
 
@@ -344,6 +350,13 @@ def months(book: Ledger, spools, products, today: date, tz: ZoneInfo) -> list[di
             bought = local_day(book.states[spool.id][0].moment, tz)
         if price is not None and bought is not None:
             spent[month_key(bought)] += price
+    # Deleted spools keep their events: their first state is the purchase, at
+    # the locked price per gram, so the comparison is not skewed by deleting.
+    for sid, states in book.states.items():
+        first = states[0] if states else None
+        if sid in spools or first is None or first.price is None:
+            continue
+        spent[month_key(local_day(first.moment, tz))] += first.price * first.remaining
     for use in book.uses:
         used[month_key(use.day)] += use.cost
     return [
@@ -398,7 +411,9 @@ def daily_series(span, values, uses, jobs, costs, tz) -> list[dict]:
 
 
 def top_job(finished: list[m.Job], costs: dict) -> dict | None:
-    top = max(finished, key=lambda j: costs[j.id]["cost"], default=None)
+    """The most expensive completed print; failed ones are counted elsewhere."""
+    done = [j for j in finished if j.state != "failed"]
+    top = max(done, key=lambda j: costs[j.id]["cost"], default=None)
     if top is None or not costs[top.id]["cost"]:
         return None
     grams = round(sum(u.get("grams") or 0 for u in top.usage), 2)

@@ -137,6 +137,11 @@ def remaining(engine, sid):
         return db.get(m.Spool, sid).remaining
 
 
+def status(engine, sid):
+    with Session(engine) as db:
+        return db.get(m.Spool, sid).status
+
+
 def job_of(engine):
     with Session(engine) as db:
         return db.scalars(select(m.Job)).one()
@@ -315,6 +320,23 @@ def test_ftps_download_reads_the_file_over_pinned_tls(ftps_server):
         consumption.download(other, [])
     unpinned = consumption.Target("127.0.0.1", "code-123", None, False, port)
     consumption.download(unpinned, ["/cache/Benchy.gcode.3mf"]).close()
+
+
+def test_ftps_data_connections_are_pinned_too(ftps_server, monkeypatch):
+    server, der = ftps_server
+    seen = []
+    original = consumption.ImplicitFTPS.__init__
+
+    def spy(self, context, pin):
+        original(self, context, lambda cert: (seen.append(cert), pin(cert)))
+
+    monkeypatch.setattr(consumption.ImplicitFTPS, "__init__", spy)
+    target = consumption.Target(
+        "127.0.0.1", "code-123", der, True, server.server_address[1]
+    )
+    consumption.download(target, ["/cache/Benchy.gcode.3mf"]).close()
+    # The control connection and the data connection of the download.
+    assert seen == [der, der]
 
 
 def test_unreadable_or_empty_slicing_data_needs_review(env):
@@ -718,3 +740,291 @@ def test_the_active_slot_wins_among_identical_filaments(env):
     assert {"slot_id": 3, "spool_id": spare} in job.seen
     consumption.check(job.id, sliced(("PLA", "#FF0000", 100)))
     assert job_of(engine).check["items"][0]["spool_id"] == spare
+
+
+def add_unknown_tray(env, color="00FF00FF"):
+    """A third tray Spulenheld has no spool for."""
+    _, db, p, _ = env
+    tray = {"id": "2", "tray_type": "PLA", "tray_color": color}
+    reports.apply_report(
+        db, p, {"print": {"ams": {"ams": [{"id": "0", "tray": [tray]}]}}}
+    )
+
+
+def test_the_color_wins_over_a_known_spool(env):
+    engine, db, p, (red, _) = env
+    add_unknown_tray(env)
+    reports.apply_report(db, p, report("RUNNING"))
+    reports.apply_report(db, p, report("RUNNING", now="2"))
+    reports.apply_report(db, p, report("FINISH"))
+    sliced = threemf((2, [("PLA", "#00EE00", 5), ("PLA", "#EE0000", 3)]))
+    consumption.book(job_of(engine).id, lambda t, paths: sliced)
+    job = job_of(engine)
+    assert remaining(engine, red) == 497
+    assert job.booking == "review"
+    assert [(u["slot_id"], u["spool_id"], u["grams"]) for u in job.usage] == [
+        (3, None, 5),
+        (1, red, 3),
+    ]
+
+
+def test_auto_refill_books_the_spools_in_the_order_they_ran(env):
+    engine, db, p, (red, _) = env
+    spare = add_spare(env)
+    set_remaining(engine, red, 10)
+    reports.apply_report(db, p, report("RUNNING"))
+    reports.apply_report(db, p, report("RUNNING", now="2"))
+    reports.apply_report(db, p, report("FINISH"))
+    consumption.book(job_of(engine).id, sliced(("PLA", "#FF0000", 50)))
+    job = job_of(engine)
+    assert remaining(engine, red) == 0
+    assert remaining(engine, spare) == 260
+    assert job.booking == "booked"
+    assert [(u["spool_id"], u["grams"]) for u in job.usage] == [(red, 10), (spare, 40)]
+
+
+def test_a_print_cancelled_at_zero_percent_books_nothing(env):
+    engine, db, p, (red, _) = env
+    reports.apply_report(db, p, report("RUNNING", percent=0))
+    reports.apply_report(db, p, report("FAILED"))
+
+    def fail(target, paths):
+        raise AssertionError("nothing to read")
+
+    consumption.book(job_of(engine).id, fail)
+    job = job_of(engine)
+    assert job.booking == "booked"
+    assert job.usage == [{"slot_id": 1, "spool_id": red, "grams": 0}]
+    assert remaining(engine, red) == 500
+
+
+def test_several_plates_without_a_plate_name_need_review():
+    two = threemf((1, [("PLA", "#000000", 1)]), (2, [("ABS", "#FFFFFF", 2)]))
+    with pytest.raises(ValueError):
+        consumption.filaments(two, None)
+
+
+def test_the_ams_estimate_is_not_booked_twice(env):
+    engine, db, p, (red, _) = env
+    uuid = "A" * 32
+    with Session(engine) as s:
+        s.get(m.Spool, red).tray_uuid = uuid
+        s.get(m.Printer, p.id).use_remain = True
+        s.commit()
+    db.refresh(p)
+
+    def tray(remain):
+        item = {"id": "0", "tray_type": "PLA", "tray_color": "FF0000FF"}
+        return {
+            "ams": {
+                "ams": [
+                    {"id": "0", "tray": [dict(item, tray_uuid=uuid, remain=remain)]}
+                ]
+            }
+        }
+
+    reports.apply_report(db, p, {"print": tray(50)})
+    assert remaining(engine, red) == 500
+    reports.apply_report(db, p, report("RUNNING"))
+    reports.apply_report(db, p, {"print": tray(48)})
+    reports.apply_report(db, p, report("FINISH"))
+    consumption.book(job_of(engine).id, sliced(("PLA", "#FF0000", 20)))
+    job = job_of(engine)
+    assert remaining(engine, red) == 480
+    assert job.booking == "booked" and job.usage[0]["grams"] == 20
+
+
+def test_a_correction_returns_only_what_was_taken(env):
+    engine, db, p, (red, _) = env
+    set_remaining(engine, red, 10)
+    reports.apply_report(db, p, report("RUNNING"))
+    reports.apply_report(db, p, report("FINISH"))
+    consumption.book(job_of(engine).id, sliced(("PLA", "#FF0000", 20)))
+    assert remaining(engine, red) == 0
+    assert status(engine, red) == "empty"
+
+    def override():
+        with Session(engine, expire_on_commit=False) as s:
+            yield s
+
+    app.dependency_overrides[database] = override
+    try:
+        with TestClient(app, base_url="http://testserver/api/v1/") as c:
+            assert c.post("setup", json=admin).status_code == 200
+            job = job_of(engine).id
+            usage = [{"spool_id": red, "grams": 15}]
+            assert c.put(f"jobs/{job}", json={"usage": usage}).status_code == 200
+            assert remaining(engine, red) == 0
+            usage = [{"spool_id": red, "grams": 5}]
+            assert c.put(f"jobs/{job}", json={"usage": usage}).status_code == 200
+            assert remaining(engine, red) == 5
+            assert status(engine, red) == "active"
+            assert c.put(f"jobs/{job}", json={"usage": []}).status_code == 200
+            assert remaining(engine, red) == 10
+            assert job_of(engine).usage == []
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_a_new_file_closes_a_job_without_task_id(env):
+    engine, db, p, _ = env
+    reports.apply_report(db, p, report("RUNNING", percent=99))
+    reports.apply_report(
+        db, p, report("RUNNING", percent=0, gcode_file="/data/Metadata/plate_1.gcode")
+    )
+    reports.apply_report(db, p, report("RUNNING", percent=99))
+    reports.apply_report(db, p, report("RUNNING", percent=2))
+    with Session(engine) as s:
+        jobs = [
+            (j.state, j.progress) for j in s.scalars(select(m.Job).order_by(m.Job.id))
+        ]
+    assert jobs == [("failed", 99), ("failed", 99), ("running", 2)]
+
+
+def test_a_file_reported_during_preparation_keeps_the_job(env):
+    engine, db, p, _ = env
+    reports.apply_report(db, p, report("PREPARE", percent=0, gcode_file="Benchy.3mf"))
+    reports.apply_report(db, p, report("RUNNING", percent=1))
+    with Session(engine) as s:
+        assert s.query(m.Job).count() == 1
+
+
+def test_a_stale_full_progress_does_not_end_the_next_print(env):
+    engine, db, p, _ = env
+    reports.apply_report(db, p, report("RUNNING", percent=60))
+    reports.apply_report(db, p, report("FINISH", percent=100))
+    reports.apply_report(db, p, report("PREPARE", percent=100))
+    reports.apply_report(db, p, report("RUNNING", percent=0))
+    with Session(engine) as s:
+        jobs = [
+            (j.state, j.progress) for j in s.scalars(select(m.Job).order_by(m.Job.id))
+        ]
+    assert jobs == [("finished", 100), ("running", 0)]
+
+
+def test_jobs_waiting_for_review_are_listed_and_on_the_overview(env):
+    engine, db, p, _ = env
+    reports.apply_report(db, p, report("RUNNING"))
+    reports.apply_report(db, p, report("FINISH"))
+
+    def fail(target, paths):
+        raise FileNotFoundError
+
+    consumption.book(job_of(engine).id, fail)
+
+    def override():
+        with Session(engine, expire_on_commit=False) as s:
+            yield s
+
+    app.dependency_overrides[database] = override
+    try:
+        with TestClient(app, base_url="http://testserver/api/v1/") as c:
+            assert c.post("setup", json=admin).status_code == 200
+            waiting = c.get(f"jobs?printer_id={p.id}&booking=review").json()
+            assert [j["booking"] for j in waiting] == ["review"]
+            assert c.get("jobs?booking=booked").json() == []
+            review = c.get("overview").json()["review"]
+            assert review == [
+                {
+                    "id": waiting[0]["id"],
+                    "name": "Benchy",
+                    "printer_id": p.id,
+                    "printer": "X1",
+                }
+            ]
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_a_spool_marked_empty_by_hand_stays_empty_when_used(env):
+    engine, _, _, (red, _) = env
+    with Session(engine) as s:
+        s.get(m.Spool, red).status = "empty"
+        s.commit()
+    with Session(engine) as s:
+        spool = s.get(m.Spool, red)
+        consumption.consume(spool, 10)
+        assert spool.status == "empty"
+        consumption.consume(spool, -5)  # a correction returning filament
+        assert spool.status == "active"
+
+
+def test_telemetry_does_not_refresh_the_inventory(env):
+    _, db, p, _ = env
+    reports.apply_report(db, p, report("RUNNING", percent=1))
+    stock, version = reports.stock, reports.version
+    # Progress, the active slot and AMS climate are printer state only.
+    reports.apply_report(db, p, report("RUNNING", percent=2, now="1"))
+    climate = {"print": {"ams": {"ams": [{"id": "0", "humidity": "2", "temp": "30"}]}}}
+    reports.apply_report(db, p, climate)
+    assert reports.version == version + 2 and reports.stock == stock
+    # Ending the print changes what the overview lists.
+    reports.apply_report(db, p, report("FINISH"))
+    assert reports.stock == stock + 1
+
+
+def test_a_restore_always_refreshes_the_inventory():
+    stock = reports.stock
+    reports.changed(inventory=True)
+    assert reports.stock == stock + 1
+
+
+def test_the_booking_reuses_the_file_read_at_print_start(env):
+    engine, db, p, (red, _) = env
+    reports.apply_report(db, p, report("RUNNING"))
+    reads = []
+
+    def fetch(target, paths):
+        reads.append(paths)
+        return threemf((2, [("PLA", "#FF0000", 30)]))
+
+    consumption.check(job_of(engine).id, fetch)
+    reports.apply_report(db, p, report("FINISH"))
+    consumption.book(job_of(engine).id, fetch)
+    assert len(reads) == 1  # up to 300 MB are not downloaded twice
+    assert remaining(engine, red) == 470
+
+
+def test_reports_check_for_work_only_when_jobs_change(env, monkeypatch):
+    import json
+
+    from app import ingest
+
+    engine, _, p, _ = env
+    monkeypatch.setattr(ingest, "engine", engine)
+    monkeypatch.setattr(ingest, "checked_at", {})
+    clock = [1000.0]
+    monkeypatch.setattr(ingest.time, "monotonic", lambda: clock[0])
+    calls = []
+    monkeypatch.setattr(consumption, "book_pending", lambda pid: calls.append("book"))
+    monkeypatch.setattr(consumption, "check_pending", lambda pid: calls.append("check"))
+
+    def send(**extra):
+        ingest.receive(
+            p.id, p.revision, json.dumps(report("RUNNING", **extra)).encode()
+        )
+
+    send(percent=1)  # opens the job
+    send(percent=2)  # progress only
+    send(percent=3)
+    assert calls == ["book", "check"]
+    clock[0] += ingest.WORK_SECONDS  # pending work from before a restart is found later
+    send(percent=4)
+    assert calls == ["book", "check"] * 2
+
+
+def test_printer_settings_refresh_the_inventory_but_status_does_not(env):
+    engine, _, p, _ = env
+    with Session(engine) as s:
+        printer = s.get(m.Printer, p.id)
+        reports.changed()  # settle the fixture's own commits first
+        stock = reports.stock
+        printer.status = "offline"
+        s.commit()
+        reports.changed()
+        assert reports.stock == stock
+        printer.watts = 350  # job energy costs and the overview use it
+        s.commit()
+        reports.changed()
+        assert reports.stock == stock + 1
+        assert reports.counters() == (reports.version, reports.stock)

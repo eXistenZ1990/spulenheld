@@ -1,14 +1,16 @@
 import asyncio
 import hashlib
 import os
+import threading
 import time
 import uuid
 from typing import Literal
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.concurrency import run_in_threadpool
 from pydantic import Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import external, prusaclient, prusalink
@@ -83,6 +85,25 @@ def cloud_state(db, p):
     return {"status": a.status, "message": a.message, "retry_at": a.retry_at}
 
 
+def external_link(db: Session, p: m.Printer) -> dict:
+    """Whether Moonraker holds a connection, and when the printer last booked."""
+    last = db.scalar(
+        select(func.max(m.Event.created)).where(
+            m.Event.kind == "printed",
+            m.Event.source == "external",
+            m.Event.data["printer"].as_integer() == p.id,
+        )
+    )
+    return {
+        "connected": bool(
+            p.external_code and external.sockets.open.get(p.external_code)
+        ),
+        "last": last.isoformat() if last else None,
+        # The address printers reach; the browser's own may be localhost.
+        "base": (os.getenv("PUBLIC_URL") or "").rstrip("/") or None,
+    }
+
+
 def catalog_model(db, p):
     """The matched catalog model; its ref keys the picture URL and cache."""
     found = ps.match(db, p)
@@ -135,6 +156,9 @@ def snapshot(db, admin=False):
                 else None,
                 # The address is not a secret, but only admins hand it out.
                 "external_code": p.external_code if admin else None,
+                "external_link": external_link(db, p)
+                if admin and p.connection == "external"
+                else None,
                 "model": p.model,
                 "catalog_ref": p.catalog_ref,
                 **catalog_model(db, p),
@@ -478,9 +502,12 @@ def create_rfid(db, report):
     weight = report.get("weight") or 1000
     if weight <= 0:
         weight = 1000
+    # Start from the level the AMS measured; it reports -1 when it cannot.
+    remain = report.get("remain")
+    level = remain / 100 if remain is not None and 0 <= remain <= 100 else 1
     spool_values = s.Spool(
         product_id=product.id,
-        remaining=weight,
+        remaining=round(weight * level, 2),
         initial=weight,
         tare=brand.tare,
         tray_uuid=report["uuid"],
@@ -490,6 +517,24 @@ def create_rfid(db, report):
     db.add(spool)
     db.flush()
     return spool
+
+
+def link(db, spool, report):
+    """Give an existing spool the tag of the tray it was put into."""
+    tag = report["uuid"]
+    owner = db.scalar(select(m.Spool).where(func.upper(m.Spool.tray_uuid) == tag))
+    if (owner and owner.id != spool.id) or (
+        spool.tray_uuid and spool.tray_uuid.upper() != tag
+    ):
+        raise HTTPException(409)
+    spool.tray_uuid = tag
+    uid = report.get("uid") or None
+    if (
+        uid
+        and not spool.tag_uid
+        and not db.scalar(select(m.Spool.id).filter_by(tag_uid=uid))
+    ):
+        spool.tag_uid = uid
 
 
 def mirror(db, slot, spool):
@@ -520,16 +565,22 @@ def load_prusa(db, slot, body, user):
 
 @router.post("/slots/{sid}/unload")
 def unload(sid: int, db: DB, user: Editor):
-    """Take the spool out of a Prusa printer; it waits to be put back."""
+    """Take a spool out by hand; it waits to be put back.
+
+    Prusa slots always need this. AMS slots only for spools assigned by hand:
+    a spool identified by its tag leaves when the printer reports it gone.
+    """
     with r.lock:
         slot = get(db, m.Slot, sid)
-        if get(db, m.Ams, slot.ams_id).kind != "prusa":
+        prusa = get(db, m.Ams, slot.ams_id).kind == "prusa"
+        if not prusa and (slot.report or {}).get("uuid"):
             raise HTTPException(409)
         spool = db.scalar(select(m.Spool).filter_by(slot_id=sid))
         if spool is None:
             raise HTTPException(409)
         r.detach(db, spool, user.id, "manual")
-        mirror(db, slot, None)
+        if prusa:
+            mirror(db, slot, None)
         db.commit()
         r.changed()
         return {"id": spool.id}
@@ -551,14 +602,13 @@ def assign(sid: int, body: Assignment, db: DB, user: Editor):
             raise HTTPException(409)
         if db.scalar(select(m.Spool.id).filter_by(slot_id=sid)):
             raise HTTPException(409)
+        tag = slot.report.get("uuid")
         if body.spool_id:
             spool = get(db, m.Spool, body.spool_id)
-            if (
-                spool.slot_id
-                or slot.report.get("uuid")
-                or spool.status in ("empty", "archived")
-            ):
+            if spool.slot_id or spool.status in ("empty", "archived"):
                 raise HTTPException(409)
+            if tag:
+                link(db, spool, slot.report)
         elif body.uuid and body.uuid == slot.report.get("uuid"):
             spool = create_rfid(db, slot.report)
         else:
@@ -588,6 +638,36 @@ def put_back(sid: int, body: Return, db: DB, user: Editor):
         return {"id": sid}
 
 
+# The newest snapshot per audience, so clients share one build per version.
+_shared: dict[bool, tuple[int, dict]] = {}
+_shared_lock = threading.Lock()
+
+
+def shared_snapshot(admin: bool) -> tuple[int, dict]:
+    """The printer snapshot for the current version, built once for all clients.
+
+    It carries the inventory counter, so clients reload inventory, overview
+    and history only when more than printer state changed.
+    """
+    current, inventory = r.counters()
+    with _shared_lock:
+        hit = _shared.get(admin)
+    if hit and hit[0] == current:
+        return hit
+    with Session(engine) as db:
+        state = {**snapshot(db, admin), "stock": inventory}
+    with _shared_lock:
+        _shared[admin] = (current, state)
+    return current, state
+
+
+def live_role(ws: WebSocket) -> str | None:
+    with Session(engine) as db:
+        found = credential(ws, db)
+        user = db.get(m.User, found.user_id) if found else None
+        return user.role if user else None
+
+
 @router.websocket("/live")
 async def live(ws: WebSocket):
     origin = ws.headers.get("origin")
@@ -598,17 +678,14 @@ async def live(ws: WebSocket):
     last = -1
     try:
         while True:
-            with Session(engine) as db:
-                found = credential(ws, db)
-                user = db.get(m.User, found.user_id) if found else None
-                if not user:
-                    await ws.close(code=1008)
-                    return
-                current = r.version
-                state = snapshot(db, user.role == "admin") if current != last else None
-            if state is not None:
+            # Database work runs in the threadpool, not in the event loop.
+            role = await run_in_threadpool(live_role, ws)
+            if role is None:
+                await ws.close(code=1008)
+                return
+            if r.version != last:
+                last, state = await run_in_threadpool(shared_snapshot, role == "admin")
                 await ws.send_json(state)
-                last = current
             try:
                 await asyncio.wait_for(ws.receive_text(), timeout=1)
             except TimeoutError:

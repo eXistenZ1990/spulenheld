@@ -98,3 +98,34 @@ it("asks for the emailed code and never resends the password", async () => {
     code: "123456",
   });
 });
+
+it("removes an unused account and signs an expired one in with its address", async () => {
+  const calls: { url: string; method?: string }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, method: init?.method });
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      return new Response(
+        JSON.stringify([
+          { id: 3, email: "old@example.com", region: "eu", status: "expired" },
+        ]),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }),
+  );
+  vi.stubGlobal("confirm", () => true);
+  const account = vi.fn();
+  wrap(<CloudAccount accountId={3} onAccount={account} onDevice={vi.fn()} />);
+  const email = (await screen.findByDisplayValue(
+    "old@example.com",
+  )) as HTMLInputElement;
+  expect(email.type).toBe("email");
+  fireEvent.click(screen.getByRole("button", { name: "Konto entfernen" }));
+  await waitFor(() => expect(account).toHaveBeenCalledWith(null));
+  expect(
+    calls.some(
+      (c) => c.method === "DELETE" && c.url.endsWith("cloud/accounts/3"),
+    ),
+  ).toBe(true);
+});

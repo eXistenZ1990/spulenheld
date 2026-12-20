@@ -7,6 +7,7 @@ import android.nfc.NdefRecord
 import android.nfc.NfcAdapter
 import android.nfc.tech.Ndef
 import android.nfc.tech.NdefFormatable
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -105,11 +106,17 @@ fun CameraFrames(process: (InputImage) -> Task<*>?) {
     }
 }
 
+/**
+ * Shows the camera and reports QR codes. It keeps scanning after a code was refused, so the
+ * user can aim at another label; the same code is reported again only after [REPEAT_MS].
+ * Accepting a code leaves the scan page, which closes the scanner.
+ */
 @ExperimentalGetImage
 @Composable
 fun CameraScan(onScan: (String) -> Unit) {
     val scanner = remember { BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()) }
     val done = remember { AtomicBoolean(false) }
+    val last = remember { RepeatFilter(REPEAT_MS) }
     DisposableEffect(scanner) {
         onDispose {
             // A recognition still running when the scanner closes must not navigate anymore.
@@ -121,10 +128,27 @@ fun CameraScan(onScan: (String) -> Unit) {
         if (done.get()) {
             null
         } else {
+            // Success listeners run on the main thread, like the navigation they trigger.
             scanner.process(image).addOnSuccessListener { codes ->
-                codes.firstOrNull()?.rawValue?.let { if (done.compareAndSet(false, true)) onScan(it) }
+                val raw = codes.firstOrNull()?.rawValue
+                if (raw != null && !done.get() && last.pass(raw, SystemClock.elapsedRealtime())) onScan(raw)
             }
         }
+    }
+    Text(tr("QR-Code in den Rahmen halten. Die Kamera bleibt nach einem Hinweis aktiv.", "Hold the QR code inside the frame. The camera stays on after a notice."))
+}
+
+private const val REPEAT_MS = 3000L
+
+/** Lets a value through unless it is the same as the last one within [periodMs]. */
+class RepeatFilter(private val periodMs: Long) {
+    private var value: String? = null
+    private var at = 0L
+    fun pass(next: String, now: Long): Boolean {
+        if (next == value && now - at < periodMs) return false
+        value = next
+        at = now
+        return true
     }
 }
 

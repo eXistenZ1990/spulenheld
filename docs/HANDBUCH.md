@@ -24,7 +24,7 @@ Die Übersicht zeigt Anzahl, Gewicht und Restwert des Bestands, Spulen nach Mate
 
 ![Spulenliste](handbuch/spools.png)
 
-Das Suchfeld filtert die Liste, das Symbol daneben wechselt zwischen Listen- und Kachelansicht. Jede Spule zeigt Füllstand, Restgewicht, Position und Status. Farben stehen zusätzlich als Hex-Wert daneben.
+Das Suchfeld filtert die Liste, das Symbol daneben wechselt zwischen Listen- und Kachelansicht. Der Statusfilter zeigt zunächst nur **Vorrätige** Spulen. Leere und archivierte bleiben über **Alle Status** erreichbar, und der Restbestand zählt wie die Übersicht nur vorrätige Spulen. Bucht ein Druck die letzten Gramm einer Spule ab, setzt Spulenheld sie automatisch auf **Leer**. Jede Spule zeigt Füllstand, Restgewicht, Position und Status. Farben stehen zusätzlich als Hex-Wert daneben.
 
 ![Spulendetails mit Gewichtsverlauf](handbuch/spool.png)
 
@@ -32,7 +32,7 @@ Die Detailseite zeigt Füllstand, Position, Restlänge und den Gewichtsverlauf m
 
 ![Spule bearbeiten](handbuch/spool-edit.png)
 
-Beim Anlegen einer Spule steht oben der **Filament-Katalog**. Erst den Hersteller wählen, dann die Filamentart (etwa „PLA Basic“ oder „PETG HF“) und zuletzt die Farbe anklicken. Wer den Namen schon kennt, kann stattdessen ein paar Wörter suchen, etwa „PLA Matte Schwarz“, und den Treffer anklicken. Spulenheld legt Marke und Filament an, falls sie noch fehlen, und füllt Filament, Nettogewicht und Leergewicht im Formular aus. Danach nur noch Lagerort und Kaufdaten ergänzen und speichern. Ist ein Filament nicht im Katalog, führt **Filament manuell anlegen** zum bisherigen Formular. Der Katalog wird täglich aus der Open Filament Database und SpoolmanDB aktualisiert.
+Beim Anlegen einer Spule steht oben der **Filament-Katalog**. Erst den Hersteller wählen, dann die Filamentart (etwa „PLA Basic“ oder „PETG HF“) und zuletzt die Farbe anklicken. Wer den Namen schon kennt, kann stattdessen ein paar Wörter suchen, etwa „PLA Matte Schwarz“, und den Treffer anklicken. Gängige deutsche Farbnamen werden dabei ins Englische der Kataloge übersetzt. Das neue Filament heißt wie die Filamentart, die Farbe steht im Farbnamen. Spulenheld legt Marke und Filament an, falls sie noch fehlen, und füllt Filament, Nettogewicht und Leergewicht im Formular aus. Danach nur noch Lagerort und Kaufdaten ergänzen und speichern. Ist ein Filament nicht im Katalog, führt **Filament manuell anlegen** zum bisherigen Formular. Der Katalog wird täglich aus der Open Filament Database und SpoolmanDB aktualisiert.
 
 Zum Wiegen die Spule mit Leerspule auf die Waage legen und das **Bruttogewicht** eintragen. Spulenheld zieht das Leergewicht ab und speichert das Restgewicht. Den Lagerort wählt man im Formular oder durch Scannen des Lagerort-Etiketts in der App.
 
@@ -48,11 +48,11 @@ Ein Mindestbestand größer null setzt das Filament auf die Einkaufsliste, sobal
 
 Die Spulendetails zeigen unter **Trockengänge**, wie lange eine geöffnete Spule schon an der Luft liegt und wie lange ihr Material dort liegen darf, etwa „12 / 30 Tage an der Luft“. Verschlossene Spulen zählen erst ab dem Öffnen.
 
-**Getrocknet …** erfasst einen Trockengang mit Datum, Dauer, Temperatur und Trockner. Dauer und Temperatur sind aus den Trocknungswerten des Filaments vorbelegt, beim Trockner schlägt Spulenheld frühere Einträge vor. Danach beginnt die Zeit an der Luft wieder bei null. Ein Trockengang mit älterem Datum landet nur in der Liste. Wer im Spulenformular das Feld **Zuletzt getrocknet** auf ein neueres Datum setzt, erfasst ebenfalls einen Trockengang, nur ohne Details. Das gilt auch für die Android-App.
+**Getrocknet …** erfasst einen Trockengang mit Datum, Dauer, Temperatur und Trockner. Dauer und Temperatur sind aus den Trocknungswerten des Filaments vorbelegt, beim Trockner schlägt Spulenheld frühere Einträge vor. Danach zählt die Zeit an der Luft ab dem Datum des Trockengangs, ein heute erfasster Trockengang beginnt also bei null. Ein nachgetragener Trockengang von vor drei Wochen zeigt drei Wochen, nie aber mehr als vorher gezählt war. Ein Trockengang mit älterem Datum als der letzte landet nur in der Liste. Wer im Spulenformular das Feld **Zuletzt getrocknet** auf ein neueres Datum setzt, erfasst ebenfalls einen Trockengang, nur ohne Details. Das gilt auch für die Android-App.
 
 Zeit an einem Lagerort mit dem Häkchen **Trocken** (Trockenbox, Beutel mit Trockenmittel) zählt nicht, ebenso Zeit in einem AMS, dessen Feuchtestufe unter der Grenze aus den **Warnschwellen** liegt. Ein AMS ohne Feuchtewert und Drucker ohne AMS gelten als feucht. Spulenheld zählt einmal pro Minute nach (`DRYING_SECONDS`, 0 schaltet es ab). Wer eine Spule umlagert, verschiebt also höchstens eine Minute in die falsche Spalte.
 
-Admins legen unter **Übersicht → Trocknungsfristen je Material** fest, wie viele Tage an der Luft ein Material verträgt. Voreingestellt sind PLA 60, PETG und PCTG 30, ABS und ASA 30, TPU 10, PA und PC 5 sowie PVA 3 Tage. Ein Eintrag gilt für jedes Material, das so beginnt, PETG also auch für PETG-CF. 0 schaltet die Warnung für dieses Material ab. Für Materialien ohne Eintrag gilt die Frist aus den **Warnschwellen**. Überschreitet eine Spule ihre Frist, erscheint **Trocknung prüfen** in der Übersicht und als Benachrichtigung.
+Admins legen unter **Übersicht → Trocknungsfristen je Material** fest, wie viele Tage an der Luft ein Material verträgt. Voreingestellt sind PLA 60, PETG und PCTG 30, ABS und ASA 30, PVB 14, TPU, TPE und PEBA 10, PA, PPA, Nylon und PC 5 sowie PVA und BVOH 3 Tage. Ein Eintrag gilt für jedes Material, das so beginnt, PETG also auch für PETG-CF. 0 schaltet die Warnung für dieses Material ab. Für Materialien ohne Eintrag gilt die Frist aus den **Warnschwellen**. Überschreitet eine Spule ihre Frist, erscheint **Trocknung prüfen** in der Übersicht und als Benachrichtigung.
 
 ## Drucker, AMS und Druckaufträge
 
@@ -71,8 +71,8 @@ Der Assistent fragt zuerst nach der **Verbindungsart** und nennt jeweils Vor- un
 
 Das Passwort wird nicht gespeichert, nur ein verschlüsseltes Zugangstoken. Läuft es ab, zeigt die Druckerkarte „Bambu-Anmeldung abgelaufen". Melde dich dann im Assistenten unter **Bearbeiten** erneut an. Drosselt oder sperrt Bambu den Zugriff, steht das ebenfalls auf der Karte, zusammen mit dem nächsten Versuch. Spulenheld wartet dann von selbst. Mehrere Drucker eines Kontos teilen sich eine Verbindung. Konten mit Zwei-Faktor-Anmeldung per App werden noch nicht unterstützt.
 
-- Eine Bambu-RFID-Spule erscheint automatisch im richtigen Platz. Ist sie neu, legt ein Klick auf den Platz sie an.
-- Für Fremdspulen den Platz anklicken und eine der vorgeschlagenen Spulen wählen. Vorschläge berücksichtigen Material und Farbe.
+- Eine Bambu-RFID-Spule erscheint automatisch im richtigen Platz. Ist sie neu, den Platz anklicken: **Neue Spule aus dem Tag anlegen** übernimmt Material, Farbe und den vom AMS gemessenen Füllstand. Ist die Spule schon erfasst (etwa aus einem Import), wähle sie stattdessen aus der Liste. Sie bekommt dann den Tag und wird künftig automatisch erkannt.
+- Für Fremdspulen den Platz anklicken und eine der vorgeschlagenen Spulen wählen. Vorschläge berücksichtigen Material und Farbe. Eine falsch zugeordnete Spule nimmst du mit **Slot N entnehmen** wieder heraus.
 - Entnommene Spulen stehen unter **Zuletzt entnommen**, bis ein Lagerort gewählt ist.
 
 ### Verbrauch pro Druck
@@ -80,7 +80,9 @@ Das Passwort wird nicht gespeichert, nur ein verschlüsseltes Zugangstoken. Läu
 Spulenheld erfasst jeden Druck mit Name, Start, Fortschritt und den genutzten Plätzen. Nach dem Druckende liest es aus der Druckdatei auf dem Drucker, wie viel Gramm der Slicer pro Filament berechnet hat, und zieht diese Menge von den genutzten Spulen ab. Bei einem abgebrochenen Druck wird der gedruckte Anteil abgezogen. Das ist eine Schätzung anhand des Fortschritts.
 
 - **Gebucht** zeigt die abgezogene Menge. **Verbrauch korrigieren** ändert Spule oder Gramm. Spulenheld bucht nur den Unterschied nach und vermerkt die Korrektur im Verlauf.
-- **Bitte prüfen** erscheint, wenn keine Slicer-Daten lesbar waren oder ein Filament keiner Spule zugeordnet werden konnte. Dann die verbrauchten Gramm eintragen.
+- **Bitte prüfen** erscheint, wenn keine Slicer-Daten lesbar waren, ein Filament keiner Spule zugeordnet werden konnte oder die Datei mehrere Druckplatten hat und die gedruckte nicht erkennbar ist. Solche Drucke stehen auch in der Übersicht. Im Korrekturformular sind die Gramm aus der Druckdatei schon eingetragen, es fehlt nur die Spule. **Nichts verbraucht** schließt einen Druck ohne Buchung ab.
+- Spulenheld ordnet nach Material und Farbe zu. Läuft eine Spule während des Drucks leer und das AMS wechselt auf eine gleiche Spule (automatisches Nachfüllen), wird der Verbrauch in dieser Reihenfolge auf beide verteilt. Ein Abbruch vor dem ersten Prozent bucht nichts.
+- Mit „Restmenge vom AMS übernehmen“ zählt bei RFID-Spulen der Füllstand des AMS. Der Druck wird dann nicht noch einmal abgezogen.
 - Der Zugriff auf die Druckdatei läuft lesend über FTPS (Port 990) mit dem gleichen Zugangscode und dem gespeicherten Zertifikat. Er lässt sich pro Drucker unter **Bearbeiten** mit „Verbrauch aus Druckdateien lesen" abschalten. Dann wird jeder Druck zur Prüfung vorgelegt.
 - Drucke, die liefen, während Spulenheld nicht verbunden war, werden nicht erfasst.
 
@@ -169,11 +171,11 @@ Warnungen erscheinen in der Übersicht und in der App. Admins richten unter **Da
 | Webhook | Beliebige HTTP(S)-Adresse | POST mit JSON `{title, message, alerts[{key, text}]}`, optional Bearer-Token |
 | E-Mail | Empfängeradresse | SMTP-Zugang über `.env` (siehe README) |
 
-**Test senden** prüft einen Kanal sofort. Neue Warnungen werden etwa einmal pro Minute gesammelt und je Warnung nur einmal gemeldet: fast leer, Trocknung fällig, Mindestbestand unterschritten, AMS-Feuchte hoch, Drucke zur Prüfung und Drucke, für die das Filament nicht reicht. Eine behobene Warnung wird erneut gemeldet, wenn sie wiederkommt. Schlägt die Zustellung an einem Kanal fehl, versucht Spulenheld es für diesen Kanal beim nächsten Durchlauf erneut. Der Status am Kanal zeigt das letzte Ergebnis.
+Für E-Mail ist `SMTP_SECURITY` `starttls` (Standard), `ssl` oder `none`. Andere Werte lehnt Spulenheld ab, statt das Passwort unverschlüsselt zu senden. **Test senden** prüft einen Kanal sofort. Schlägt die Zustellung fehl, nennt der Kanal den Grund, etwa „Zugangsdaten abgelehnt“ oder „Ziel nicht erreichbar“. Neue Warnungen werden etwa einmal pro Minute gesammelt und je Warnung nur einmal gemeldet: fast leer, Trocknung fällig, Mindestbestand unterschritten, AMS-Feuchte hoch, Drucke zur Prüfung und Drucke, für die das Filament nicht reicht. Eine behobene Warnung wird erneut gemeldet, wenn sie wiederkommt. Ein Drucker, der nachts ausgeschaltet ist, meldet die AMS-Feuchte morgens nicht erneut. Schlägt die Zustellung an einem Kanal fehl, versucht Spulenheld es für diesen Kanal beim nächsten Durchlauf erneut. Der Status am Kanal zeigt das letzte Ergebnis.
 
 ## Home Assistant
 
-Ist `HA_MQTT_HOST` gesetzt, veröffentlicht Spulenheld seinen Bestand per MQTT mit Home-Assistant-Discovery. Home Assistant legt das Gerät „Spulenheld" mit diesen Sensoren an: Spulen, Filament gesamt (g), Bestandswert (EUR), heute verdruckt (EUR), verdruckt in 30 Tagen (EUR), fast leere Spulen, fällige Trocknungen und Nachkaufbedarf. Dazu kommt pro nicht archivierter Spule ein Sensor mit dem Restgewicht in Gramm und Attributen für Füllstand, Material, Farbe, Lagerort und Status. Gelöschte oder archivierte Spulen verschwinden automatisch. Spulenheld liest dabei nur den Bestand und steuert nichts in Home Assistant.
+Ist `HA_MQTT_HOST` gesetzt, veröffentlicht Spulenheld seinen Bestand per MQTT mit Home-Assistant-Discovery. Home Assistant legt das Gerät „Spulenheld" mit diesen Sensoren an (Namen in der Sprache von `NOTIFY_LANGUAGE`): Spulen, Filament gesamt (g), Bestandswert (EUR), heute verdruckt (EUR), verdruckt in 30 Tagen (EUR), fast leere Spulen, fällige Trocknungen und Nachkaufbedarf. Dazu kommt pro nicht archivierter Spule ein Sensor mit dem Restgewicht in Gramm und Attributen für Füllstand, Material, Farbe, Lagerort und Status. Gelöschte oder archivierte Spulen verschwinden automatisch. Spulenheld liest dabei nur den Bestand und steuert nichts in Home Assistant.
 
 ## Android-App
 
@@ -181,7 +183,8 @@ Unter **Daten & Sicherung → App verbinden** einen Kopplungscode erstellen und 
 
 ## Daten und Sicherung
 
-- **Import und Export**: CSV oder JSON, außerdem Import aus Spoolman.
+- **Import und Export**: CSV oder JSON, außerdem Import aus Spoolman. Tag-Kennungen, die schon vergeben sind, lässt der Import weg, so lässt sich ein eigener Export erneut einlesen.
+- **Benutzer**: Admins legen unter **Daten & Sicherung → Benutzer** weitere Konten an, ändern Rollen (Leser, Benutzer, Admin), setzen Passwörter neu und löschen Konten. Der letzte Admin bleibt immer erhalten. Unter **Mein Passwort** ändert jeder sein eigenes Passwort, andere Geräte und Apps müssen sich danach neu anmelden. Eine Anmeldung gilt sieben Tage und verlängert sich bei Benutzung. Nach zehn falschen Passwörtern für einen Benutzernamen wartet Spulenheld 15 Minuten, bevor es weitere Versuche annimmt. Wer in der App ein Profil entfernt, meldet diese App auch am Server ab. Läuft sie ab, fragt Spulenheld über der aktuellen Seite nach dem Passwort, offene Eingaben bleiben erhalten.
 - **Sicherungen**: verschlüsselt, automatisch alle 24 Stunden und auf Knopfdruck. Für die Wiederherstellung den ursprünglichen `SECRET_KEY` aufbewahren.
 - **Offline lesen**: speichert den Bestand im Browser eines persönlichen Geräts.
 

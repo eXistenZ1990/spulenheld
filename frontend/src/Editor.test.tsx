@@ -232,3 +232,109 @@ it("fills a new spool up to its initial weight", () => {
   fireEvent.change(initial, { target: { value: "750" } });
   expect(remaining.value).toBe("750");
 });
+
+it("keeps the weight it was opened with when live data changes", async () => {
+  const sent: Record<string, unknown>[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_url: string, init?: RequestInit) => {
+      sent.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ id: 1 }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }),
+  );
+  const data = {
+    products: [{ id: 1, brand_id: 1, name: "PLA" }],
+    brands: [{ id: 1, tare: 200 }],
+    locations: [],
+    spools: [],
+  };
+  const row: Row = {
+    id: 1,
+    product_id: 1,
+    initial: 1000,
+    remaining: 500,
+    tare: 200,
+    status: "active",
+    barcodes: [],
+  };
+  const client = new QueryClient();
+  const form = (current: Row) => (
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <Editor data={data} row={current} copy={false} k="spools" />
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+  const { rerender } = render(form(row));
+  // A print books 20 g and the app learns a barcode while the form is open.
+  rerender(form({ ...row, remaining: 480, barcodes: ["4012345678901"] }));
+  fireEvent.click(screen.getByText("Speichern"));
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({ remaining: 500, loaded_remaining: 500 });
+  expect(sent[0]).not.toHaveProperty("barcodes");
+});
+
+it("changes only the first color of a multicolor filament", () => {
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <Editor
+          data={{
+            products: [],
+            brands: [{ id: 1, tare: 0 }],
+            locations: [],
+            spools: [],
+          }}
+          row={{
+            id: 1,
+            brand_id: 1,
+            name: "Dual",
+            colors: ["#111111", "#222222"],
+          }}
+          copy={false}
+          k="products"
+        />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+  fireEvent.change(screen.getByLabelText("Erste Farbe"), {
+    target: { value: "#ff0000" },
+  });
+  expect(
+    (document.querySelector("input[pattern]") as HTMLInputElement).value,
+  ).toBe("#ff0000, #222222");
+});
+
+it("never offers a place inside the edited one as its parent", () => {
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <Editor
+          data={{
+            products: [],
+            brands: [],
+            spools: [],
+            locations: [
+              { id: 1, name: "Keller", parent_id: null },
+              { id: 2, name: "Regal", parent_id: 1 },
+              { id: 3, name: "Fach", parent_id: 2 },
+              { id: 4, name: "Werkstatt", parent_id: null },
+            ],
+          }}
+          row={{ id: 1, name: "Keller", parent_id: null }}
+          copy={false}
+          k="locations"
+        />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+  const options = [...document.querySelectorAll("option")].map(
+    (o) => o.textContent,
+  );
+  expect(options.some((o) => o?.includes("Werkstatt"))).toBe(true);
+  expect(options.some((o) => o?.includes("Regal") || o?.includes("Fach"))).toBe(
+    false,
+  );
+});

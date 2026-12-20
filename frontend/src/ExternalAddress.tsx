@@ -1,14 +1,21 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Copy, RefreshCw } from "lucide-react";
-import { t, api } from "./data";
+import { t, api, date } from "./data";
 import { Button } from "./ui/button";
 
+export type ExternalLink = {
+  connected: boolean;
+  last: string | null;
+  base: string | null;
+};
 type Props = {
   printerId: number;
   code: string | null;
   isAdmin: boolean;
+  link?: ExternalLink | null;
 };
+const LOCAL = /^(localhost|127\.|\[::1\]$|::1$)/;
 
 /** The base URL Moonraker and OctoPrint use; they append /api/v1/... */
 export function externalUrl(code: string, origin = location.origin): string {
@@ -20,7 +27,7 @@ export function moonrakerSnippet(url: string): string {
 }
 
 /** Address card of an external (Klipper / OctoPrint) printer. */
-export function ExternalAddress({ printerId, code, isAdmin }: Props) {
+export function ExternalAddress({ printerId, code, isAdmin, link }: Props) {
   const client = useQueryClient();
   // The copied address; a new address no longer counts as copied.
   const [copied, setCopied] = useState<string | null>(null);
@@ -29,7 +36,9 @@ export function ExternalAddress({ printerId, code, isAdmin }: Props) {
     onSuccess: () => client.invalidateQueries({ queryKey: ["devices"] }),
   });
   if (!isAdmin || !code) return <p>{t("externalAdminOnly")}</p>;
-  const url = externalUrl(code);
+  // PUBLIC_URL wins: the browser's own address may be one the printer cannot reach.
+  const url = externalUrl(code, link?.base || location.origin);
+  const local = !link?.base && LOCAL.test(location.hostname);
   const isCopied = copied === url;
   const handleCopy = async () => {
     try {
@@ -61,6 +70,13 @@ export function ExternalAddress({ printerId, code, isAdmin }: Props) {
           {t("externalRenew")}
         </Button>
       </div>
+      {local && <p role="alert">{t("externalLocal")}</p>}
+      {link && (
+        <p role="status">
+          {link.connected ? t("externalConnected") : t("externalWaiting")}
+          {link.last && ` · ${t("externalLast")} ${date(link.last)}`}
+        </p>
+      )}
       <p>{t("externalMoonraker")}</p>
       <pre className="break-all whitespace-pre-wrap">
         {moonrakerSnippet(url)}

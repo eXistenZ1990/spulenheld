@@ -8,6 +8,7 @@ import okhttp3.ResponseBody
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
@@ -45,7 +46,7 @@ data class Spool(
     val slot_id: Int? = null
 ) {
     fun label() = if (id < 0) "#" + (-id) else "S-" + id.toString().padStart(4, '0')
-    fun input() = Input(product_id, location_id, initial, tare, remaining, price, supplier, batch, status, purchased, opened, dried, tray_uuid, tag_uid, nfc_id, notes)
+    fun input(loaded: Double? = null) = Input(product_id, location_id, initial, tare, remaining, price, supplier, batch, status, purchased, opened, dried, tray_uuid, tag_uid, nfc_id, notes, loaded)
 }
 data class Input(
     val product_id: Int,
@@ -63,7 +64,10 @@ data class Input(
     val tray_uuid: String?,
     val tag_uid: String?,
     val nfc_id: String?,
-    val notes: String
+    val notes: String,
+    // The remaining weight the edit started from. If it is unchanged the server keeps
+    // its own weight, so usage booked while the edit waited offline stays booked.
+    val loaded_remaining: Double? = null
 )
 data class Edit(val operation: String, val spool_id: Int?, val spool: Input)
 data class Receipt(val id: Int)
@@ -73,6 +77,41 @@ data class Bay(val id: Int, val index: Int, val active: Boolean, val report: Rep
     fun occupied() = spool != null || !report.material.isNullOrEmpty() || !report.uuid.isNullOrEmpty() || !report.profile.isNullOrEmpty()
 }
 data class Ams(val id: Int, val kind: String, val index: Int, val humidity: Double?, val temp: Double?, val slots: List<Bay>)
+
+/**
+ * Whether the user may pick a spool for an empty slot: a Prusa slot always (the printer
+ * reports no spool), an AMS slot only while its online printer reports a filament.
+ */
+fun canAssign(unit: Ams, bay: Bay, printerOnline: Boolean) = bay.spool == null && (unit.kind == "prusa" || (printerOnline && bay.occupied()))
+
+/** Whether a loaded spool can be taken out by hand: it was assigned manually, not reported by RFID. */
+fun canUnload(bay: Bay) = bay.spool != null && bay.report.uuid.isNullOrEmpty()
+
+/** Spools that can be moved or loaded: neither used up nor archived. */
+fun Spool.usable() = status != "empty" && status != "archived"
+
+/** Humidity of an AMS, which reports a level from 1 (dry) to 5 (wet). */
+fun humidityText(level: Double) = tr("Feuchtestufe ", "Humidity level ") + level.display() + tr(" von 5", " of 5")
+
+/** Printer status as the server reports it, in the UI language. */
+fun printerStatus(value: String) = when (value) {
+    "online" -> "Online"
+    "offline" -> "Offline"
+    "auth_error" -> tr("Zugangscode abgelehnt", "Authentication failed")
+    "cert_error" -> tr("Zertifikatsfehler", "Certificate error")
+    "config_error" -> tr("Konfiguration prüfen", "Check configuration")
+    "cloud_offline" -> tr("Cloud getrennt", "Cloud disconnected")
+    "cloud_blocked" -> tr("Bambu Cloud gesperrt", "Bambu Cloud blocked")
+    else -> if (value.startsWith("cloud_")) tr("Cloud-Störung", "Cloud problem") else tr("Störung", "Problem")
+}
+
+/** Role of a server account in the UI language. */
+fun roleName(value: String) = when (value) {
+    "reader" -> tr("Nur lesen", "Read only")
+    "user" -> tr("Benutzer", "User")
+    "admin" -> tr("Administrator", "Administrator")
+    else -> value
+}
 
 /** Display name of a unit: AMS with its number, the external holder or the single Prusa slot. */
 fun unitName(u: Ams): String = when (u.kind) {
@@ -116,6 +155,7 @@ data class Stock(
         if (s.slot_id != null) for (p in devices.printers)for (u in p.units)for (b in u.slots)if (b.id == s.slot_id) return p.name + " · " + (if (u.kind == "prusa") unitName(u) else u.kind) + " · " + (b.index + 1)
         return place(s.location_id)
     }
+    fun bay(id: Int?): Bay? = if (id == null) null else devices.printers.firstNotNullOfOrNull { p -> p.units.firstNotNullOfOrNull { u -> u.slots.find { it.id == id } } }
     fun replace(spool: Spool, old: Int = spool.id) = copy(spools = listOf(spool) + spools.filter { it.id != old && it.id != spool.id })
     fun alerts(): Int = overview.low.size + overview.dry.size + overview.shopping.size + overview.short.size + devices.printers.filter { it.status == "online" }.sumOf { it.units.count { u -> (u.humidity ?: 0.0) >= overview.limits.humidity } }
 }
@@ -154,6 +194,13 @@ interface Api {
 
     @POST("slots/{id}/assign")
     suspend fun assign(@Path("id") id: Int, @Body assignment: Assignment): Receipt
+
+    @POST("slots/{id}/unload")
+    suspend fun unload(@Path("id") id: Int): Receipt
+
+    /** Ends the token this app uses; other apps and the web stay signed in. */
+    @DELETE("tokens/current")
+    suspend fun signOut(): retrofit2.Response<Unit>
 
     @POST("products/{id}/barcodes")
     suspend fun addBarcode(@Path("id") id: Int, @Body code: BarcodeIn): Product

@@ -1,8 +1,18 @@
 package de.spulenheld
 
+import java.time.LocalDate
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LogicTest {
@@ -81,9 +91,9 @@ class LogicTest {
 
     @Test
     fun `local ids stay negative and unique`() {
-        assertEquals(-1, nextLocalId(Stock()))
-        assertEquals(-1, nextLocalId(stock))
-        assertEquals(-3, nextLocalId(stock.replace(Spool(id = -2))))
+        assertEquals(-1, nextLocalId(Stock(), 0))
+        assertEquals(-1, nextLocalId(stock, 0))
+        assertEquals(-3, nextLocalId(stock.replace(Spool(id = -2)), 0))
         assertEquals("#2", Spool(id = -2).label())
         assertEquals("S-0003", Spool(id = 3).label())
     }
@@ -136,6 +146,29 @@ class LogicTest {
         assertEquals(5, updated.edit().spool_id)
         assertEquals(1, updated.edit().spool.product_id)
         assertEquals(Stock(), null.read())
+    }
+
+    @Test
+    fun `pending edits tell the server which weight they started from`() {
+        val edited = Spool(id = 5, product_id = 1, remaining = 500.0, notes = "neu")
+        val pending = Pending(profile = "p", operation = "op", localId = 5, json = pendingJson(edited, 500.0))
+        assertEquals(500.0, pending.edit().spool.loaded_remaining)
+        assertEquals("neu", pending.edit().spool.notes)
+        val created = Pending(profile = "p", operation = "op", localId = -1, json = pendingJson(Spool(id = -1), null))
+        assertNull(created.edit().spool.loaded_remaining)
+        assertEquals(false, Network.gson.toJson(created.edit()).contains("loaded_remaining"))
+    }
+
+    @Test
+    fun `local ids never come back after a sync`() {
+        assertEquals(-4, nextLocalId(Stock(), -3))
+        assertEquals(-3, nextLocalId(stock.replace(Spool(id = -2)), 0))
+    }
+
+    @Test
+    fun `only answers that can never succeed drop a queued edit`() {
+        listOf(400, 403, 404, 409, 422).forEach { assertEquals(true, rejects(it)) }
+        listOf(401, 408, 429, 500, 503).forEach { assertEquals(false, rejects(it)) }
     }
 
     @Test
@@ -257,5 +290,97 @@ class LogicTest {
         assertEquals(Page.Move, scan.acceptTag("04AABBCCDD1180", tagged))
         assertEquals(12, scan.selected)
         assertNull(ScanState().acceptTag("DEADBEEF", tagged))
+    }
+
+    @Test
+    fun `scanned codes tell a foreign server from an id missing in the cache`() {
+        val scan = ScanState()
+        assertEquals(Lookup.Foreign, scan.check("https://other.example/s/3", base, stock))
+        assertEquals(Lookup.Foreign, scan.check("just text", base, stock))
+        assertEquals(Lookup.Foreign, scan.check("$base/s/3", null, stock))
+        assertEquals(Lookup.Missing, scan.check("$base/s/99", base, stock))
+        assertNull(scan.selected)
+        assertEquals(Lookup.Found(Page.Details), scan.check("$base/s/3", base, stock))
+        assertEquals(3, scan.selected)
+        val created = stock.replace(Spool(id = 99, product_id = 1))
+        assertEquals(Lookup.Found(Page.Details), ScanState().check("$base/s/99", base, created))
+    }
+
+    @Test
+    fun `the camera reports the same code again only after a pause`() {
+        val filter = RepeatFilter(3000)
+        assertTrue(filter.pass("a", 0))
+        assertFalse(filter.pass("a", 2999))
+        assertTrue(filter.pass("b", 3000))
+        assertTrue(filter.pass("a", 3100))
+        assertTrue(filter.pass("a", 6100))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `server pushes are throttled and bursts end in one refresh`() = runTest {
+        val seen = mutableListOf<Pair<Long, Int>>()
+        flow {
+            emit(1)
+            delay(100)
+            emit(2)
+            delay(100)
+            emit(3)
+            delay(5000)
+            emit(4)
+        }.throttled(3000).onEach { seen += currentTime to it }.collect()
+        assertEquals(listOf(0L to 1, 3000L to 3, 6000L to 4), seen)
+    }
+
+    @Test
+    fun `opened and dried dates may lie at most one day ahead`() {
+        val today = LocalDate.of(2026, 12, 20)
+        assertEquals(DateCheck.Ok, checkDate("", today, past = true))
+        assertEquals(DateCheck.Ok, checkDate("2026-12-21", today, past = true))
+        assertEquals(DateCheck.Future, checkDate("2026-12-22", today, past = true))
+        assertEquals(DateCheck.Ok, checkDate("2027-01-05", today))
+        assertEquals(DateCheck.Invalid, checkDate("20.12.2026", today, past = true))
+        assertEquals(DateCheck.Invalid, checkDate("2026-02-30", today))
+    }
+
+    @Test
+    fun `prusa slots take a spool when empty and manual spools can be unloaded`() {
+        val empty = Bay(10, 0, false, Report(null, null, null, null), null)
+        val prusa = Ams(2, "prusa", 0, null, null, listOf(empty))
+        assertTrue(canAssign(prusa, empty, printerOnline = false))
+        val ams = stock.devices.printers[0].units[0]
+        assertFalse(canAssign(ams, empty, printerOnline = true))
+        val reported = Bay(11, 1, false, Report("PLA", "112233", null, null), null)
+        assertTrue(canAssign(ams, reported, printerOnline = true))
+        assertFalse(canAssign(ams, reported, printerOnline = false))
+        val loaded = empty.copy(spool = 5, report = Report("PLA", "112233", null, null))
+        assertFalse(canAssign(prusa, loaded, printerOnline = true))
+        assertTrue(canUnload(loaded))
+        assertFalse(canUnload(loaded.copy(report = Report("PLA", "112233", "ABCD", null))))
+        assertFalse(canUnload(empty))
+        assertEquals(9, stock.bay(9)?.id)
+        assertNull(stock.bay(null))
+        assertNull(stock.bay(42))
+    }
+
+    @Test
+    fun `move lists skip used up and archived spools`() {
+        assertTrue(Spool(status = "active").usable())
+        assertTrue(Spool(status = "new").usable())
+        assertFalse(Spool(status = "empty").usable())
+        assertFalse(Spool(status = "archived").usable())
+    }
+
+    @Test
+    fun `statuses roles and humidity are shown in words`() {
+        english = false
+        assertEquals("Zugangscode abgelehnt", printerStatus("auth_error"))
+        assertEquals("Cloud-Störung", printerStatus("cloud_expired"))
+        assertEquals("Nur lesen", roleName("reader"))
+        assertEquals("Feuchtestufe 4 von 5", humidityText(4.0))
+        english = true
+        assertEquals("Read only", roleName("reader"))
+        assertEquals("Humidity level 2.5 of 5", humidityText(2.5))
+        english = false
     }
 }

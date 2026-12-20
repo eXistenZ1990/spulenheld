@@ -23,4 +23,10 @@ export const externalLabels = {
     "Die Adresse sehen nur Admins.|Only admins can see the address.",
   externalBooking:
     "Verbrauch wird pro Spule gesammelt gebucht und erscheint im Verlauf der Spule mit diesem Drucker.|Usage is collected per spool and shows up in the spool's history with this printer.",
+  externalConnected: "Moonraker ist verbunden|Moonraker is connected",
+  externalWaiting:
+    "Noch keine Verbindung von Moonraker (OctoPrint verbindet sich nur beim Buchen)|No Moonraker connection yet (OctoPrint only connects to book)",
+  externalLast: "letzte Buchung|last booking",
+  externalLocal:
+    "Diese Adresse nutzt localhost, das erreicht der Drucker nicht. Öffne Spulenheld über seine Netzwerkadresse oder setze PUBLIC_URL.|This address uses localhost, which the printer cannot reach. Open Spulenheld by its network address or set PUBLIC_URL.",
 };

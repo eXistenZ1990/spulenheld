@@ -173,7 +173,8 @@ def test_job_costs_include_filament_and_energy(client):  # noqa: F811
     data = report(client, days=1)
     assert data["totals"]["energy"] == 0.12
     assert data["totals"]["failed"] == 1.12
-    assert data["top_job"]["name"] == "Benchy"
+    # A failed print counts under failed prints, not as the most expensive one.
+    assert data["top_job"] is None
     assert data["breakdown"]["printer"][0]["key"] == "P1"
 
 
@@ -280,3 +281,46 @@ def test_first_ams_estimate_is_a_calibration(client):  # noqa: F811
     data = report(client, days=1)
     assert data["days"][-1]["grams"] == 20
     assert data["value"] == 12.0
+
+
+def test_the_ledger_is_kept_per_zone_and_survives_telemetry(client, monkeypatch):  # noqa: F811
+    from zoneinfo import ZoneInfo
+
+    from app import reports
+
+    stock(client)
+    built = []
+    original = costs.ledger
+    monkeypatch.setattr(
+        costs, "ledger", lambda *a: built.append(a[1].key) or original(*a)
+    )
+    monkeypatch.setattr(costs, "_cache", {})
+    db = session()
+    spools = {s.id: s for s in db.scalars(select(m.Spool))}
+    products = {p.id: p for p in db.scalars(select(m.Product))}
+    berlin, utc = ZoneInfo("Europe/Berlin"), ZoneInfo("UTC")
+    for zone in (berlin, utc, berlin):
+        costs.cached_ledger(db, zone, spools, products)
+    reports.changed()  # printer telemetry only
+    costs.cached_ledger(db, utc, spools, products)
+    assert built == ["Europe/Berlin", "UTC"]
+
+
+def test_a_deleted_spool_still_counts_as_bought(client):  # noqa: F811
+    spool = stock(client)
+    weigh(client, spool, 700)
+    assert client.delete(f"spools/{spool['id']}").status_code == 204
+    month = report(client, days=30)["months"][-1]
+    # The purchase stays next to the filament it printed.
+    assert month["spent"] == 20.0 and month["used"] == 6.0
+
+
+def test_the_most_expensive_print_is_a_finished_one():
+    from types import SimpleNamespace as J
+
+    jobs = [
+        J(id=1, state="failed", name="F", usage=[]),
+        J(id=2, state="finished", name="Ok", usage=[]),
+    ]
+    prices = {1: {"cost": 9.0}, 2: {"cost": 2.0}}
+    assert costs.top_job(jobs, prices)["name"] == "Ok"

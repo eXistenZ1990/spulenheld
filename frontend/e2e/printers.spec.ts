@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 test.skip(!process.env.DEMO_PROJECT, "Requires isolated Compose demo");
-test("live RFID, manual assignment, removal, return and one-click registration", async ({
+test("live RFID, manual assignment, removal, return and tag registration", async ({
   page,
 }) => {
   const simulate = (...args: (string | number)[]) =>
@@ -53,6 +53,9 @@ test("live RFID, manual assignment, removal, return and one-click registration",
   simulate(4, "new");
   await expect(slot(4)).toContainText("Neue Bambu-Spule erkannt");
   await slot(4).click();
+  await page
+    .getByRole("button", { name: "Neue Spule aus dem Tag anlegen" })
+    .click();
   await expect(slot(4)).toContainText("S-0003");
   // A print that needs more filament than the spool holds is flagged at start.
   simulate("print", 4, 5000);

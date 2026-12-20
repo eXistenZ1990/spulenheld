@@ -1,4 +1,5 @@
 import io
+import time
 import urllib.error
 from email.message import Message
 
@@ -408,6 +409,57 @@ def test_downloads_are_size_limited(monkeypatch):
         cs.fetch("https://a.example/feed.json")
 
 
+def test_a_trickling_download_ends_at_the_deadline(monkeypatch):
+    clock = [0.0]
+
+    class Trickle(Response):
+        def read(self, size=-1):
+            raise AssertionError("read() waits for the whole chunk")
+
+        def read1(self, size=-1):
+            clock[0] += 10  # one byte every ten seconds
+            return b"1"
+
+    class Slow(Opener):
+        def open(self, request, timeout):
+            return Trickle()
+
+    monkeypatch.setattr(cs.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(cs, "OPENER", Slow([]))
+    with pytest.raises(TimeoutError):
+        cs.fetch_bytes("https://a.example/feed.json")
+    assert clock[0] <= cs.DEADLINE_SECONDS + 10
+
+
+def test_a_stalled_download_is_cut_at_the_deadline(monkeypatch):
+    import socket
+    import types
+
+    near, far = socket.socketpair()
+
+    class Stalled(Response):
+        # A server that sends nothing: one receive would wait 30 s or more.
+        fp = types.SimpleNamespace(raw=types.SimpleNamespace(_sock=near))
+
+        def read1(self, size=-1):
+            return near.recv(size)
+
+    class Slow(Opener):
+        def open(self, request, timeout):
+            return Stalled()
+
+    monkeypatch.setattr(cs, "DEADLINE_SECONDS", 0.3)
+    monkeypatch.setattr(cs, "OPENER", Slow([]))
+    started = time.monotonic()
+    try:
+        with pytest.raises(TimeoutError):
+            cs.fetch_bytes("https://a.example/feed.json")
+    finally:
+        near.close()
+        far.close()
+    assert time.monotonic() - started < 5
+
+
 def test_restore_keeps_the_catalog(client, sources):
     client.post("catalog/sync")
     data = client.get("backups/" + client.post("backups").json()["name"]).content
@@ -435,3 +487,47 @@ def test_due_checks_each_source(client, sources, monkeypatch):
     monkeypatch.setenv("CATALOG_HOURS", "-1")
     assert cs.due(db)
     db.close()
+
+
+def test_a_failing_source_waits_before_the_next_attempt(client, sources, monkeypatch):
+    from app import models as m
+
+    client.post("catalog/sync")
+    db = session(client)
+    monkeypatch.setenv("CATALOG_HOURS", "24")
+    source = db.scalars(m.CatalogSource.__table__.select()).first()
+    db.execute(m.CatalogSource.__table__.update().values(synced=None, status="error"))
+    db.commit()
+    clock = [5000.0]
+    monkeypatch.setattr(cs.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(cs, "attempted", clock[0])
+    # A refused feed is not downloaded again every hour.
+    assert source is not None and not cs.due(db)
+    clock[0] += cs.RETRY_SECONDS
+    assert cs.due(db)
+    db.close()
+
+
+def test_used_entries_split_line_color_and_finish(client, sources):
+    sources[OFD] += [
+        spool(id="ofd_7", name="PLA Basic Black", color_hex="000000"),
+        spool(id="ofd_9", name="PLA Matte Black", color_hex="111111", finish="matte"),
+        spool(id="ofd_10", name="PLA Matte Ivory White", finish="matte"),
+        spool(id="ofd_11", name="PLA Basic Blue", color_hex="0000FF", finish="glossy"),
+    ]
+    sources[SPOOLMANDB][1]["finish"] = "matte"
+    client.post("catalog/sync")
+
+    def product(ref):
+        product_id = use(client, ref).json()["product_id"]
+        found = client.get(f"products/{product_id}").json()
+        return found["name"], found["variant"], found["color_name"]
+
+    assert product("ofd.example:ofd_1") == ("PLA Basic", "", "Jade White")
+    assert product("ofd.example:ofd_10") == ("PLA Matte", "", "Ivory White")
+    assert product("ofd.example:ofd_11") == ("PLA Basic", "Glossy", "Blue")
+    # SpoolmanDB names are colors only: material and finish form the line.
+    acme = client.get("catalog", params={"manufacturer": "Acme"}).json()[0]
+    assert product(acme["ref"]) == ("PLA Matte", "", "Red")
+    # Existing products are matched by reference and left as they are.
+    assert use(client, "ofd.example:ofd_1").json()["product_id"] == 1

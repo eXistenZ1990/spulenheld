@@ -115,3 +115,46 @@ def test_a_name_without_color_is_its_own_line():
 def test_short_materials_must_be_whole_words():
     assert lines(["Copa Black"], "PA") == [("PA", "Copa Black")]
     assert lines(["PA-CF Black"], "PA") == [("PA-CF", "Black")]
+
+
+def test_a_plain_name_does_not_swallow_the_other_lines():
+    names = [
+        "PLA Matte Black",
+        "PLA Matte Ivory White",
+        "PLA Silk Gold",
+        "PLA Silk Black",
+        "PLA Basic Jade White",
+        "PLA Basic Black",
+    ]
+    expected = [
+        ("PLA Matte", "Black"),
+        ("PLA Matte", "Ivory White"),
+        ("PLA Silk", "Gold"),
+        ("PLA Silk", "Black"),
+        ("PLA Basic", "Jade White"),
+        ("PLA Basic", "Black"),
+    ]
+    assert lines(names) == expected
+    # "PLA Black" makes "PLA" a line too, but the longer shared lines win.
+    assert lines(["PLA Black", *names]) == [("PLA", "Black"), *expected]
+
+
+def test_a_shared_color_word_ends_the_line_before_longer_lines():
+    names = [
+        "PLA Black",
+        "PLA Basic Dark Gray",
+        "PLA Basic Dark Blue",
+        "PLA Basic Gray",
+        "PLA Matte Dark Gray",
+        "PLA Matte Dark Blue",
+        "PLA Matte Black",
+    ]
+    assert lines(names) == [
+        ("PLA", "Black"),
+        ("PLA Basic", "Dark Gray"),
+        ("PLA Basic", "Dark Blue"),
+        ("PLA Basic", "Gray"),
+        ("PLA Matte", "Dark Gray"),
+        ("PLA Matte", "Dark Blue"),
+        ("PLA Matte", "Black"),
+    ]

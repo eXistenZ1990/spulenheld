@@ -96,3 +96,64 @@ def test_tag_swap():
     )
     assert normalize({}, {"tray_uuid": "000", "tray_type": ""}) == {}
     assert normalize({}, {"tray_type": "ABS", "tray_color": "bad"})["color"] == ""
+
+
+def active_slots(db):
+    return {
+        (u.unit_index, s.slot_index)
+        for s, u in db.query(m.Slot, m.Ams).join(m.Ams).filter(m.Slot.active)
+    }
+
+
+def ht_and_ams(**extra):
+    tray = {"id": "0", "tray_type": "PLA", "tray_color": "FF0000FF"}
+    units = [
+        {"id": "0", "tray": [dict(tray, id=str(i)) for i in range(4)]},
+        {"id": "128", "tray": [tray]},
+    ]
+    return {"print": {"ams": {"ams": units, **extra}}}
+
+
+def test_the_ams_ht_slot_is_active_under_its_unit_id(setup):
+    # Bambu Studio decodes tray_now 128-135 as the AMS HT with that id.
+    db, p = setup
+    apply_report(db, p, ht_and_ams(tray_now="128"))
+    assert active_slots(db) == {(128, 0)}
+    apply_report(db, p, ht_and_ams(tray_now="3"))
+    assert active_slots(db) == {(0, 3)}
+
+
+def test_dual_extruders_report_the_active_slot_per_extruder(setup):
+    # H2D: extruder.state bits 4-7 name the active extruder, its snow holds
+    # the slot as (ams id << 8) | slot index.
+    db, p = setup
+    p.model = "H2D"
+
+    def extruders(current, left, right):
+        info = [{"id": 0, "snow": right}, {"id": 1, "snow": left}]
+        return {"extruder": {"state": 2 | current << 4, "info": info}}
+
+    payload = ht_and_ams()
+    payload["print"]["device"] = extruders(1, 0 << 8 | 2, 128 << 8)
+    apply_report(db, p, payload)
+    assert active_slots(db) == {(0, 2)}
+    apply_report(db, p, {"print": {"device": extruders(0, 0 << 8 | 2, 128 << 8)}})
+    assert active_slots(db) == {(128, 0)}
+    # An unloaded extruder (slot 0xFF) or one that is switching (id 0xF) clears
+    # nothing it cannot decode.
+    apply_report(db, p, {"print": {"device": extruders(15, 0xFFFF, 0xFFFF)}})
+    assert active_slots(db) == {(128, 0)}
+    apply_report(db, p, {"print": {"device": extruders(0, 0xFFFF, 0xFF << 8 | 0xFF)}})
+    assert active_slots(db) == set()
+
+
+def test_an_extruder_delta_without_slots_keeps_the_active_slot(setup):
+    db, p = setup
+    payload = ht_and_ams(tray_now="128")
+    apply_report(db, p, payload)
+    apply_report(
+        db,
+        p,
+        {"print": {"ams": {"tray_now": "1"}, "device": {"extruder": {"state": 18}}}},
+    )
+    assert active_slots(db) == {(128, 0)}

@@ -74,10 +74,8 @@ class MainActivity : ComponentActivity() {
     private fun route(intent: Intent) {
         val destination = intent.getStringExtra("alerts")
         val label = intent.data?.takeIf { it.isHierarchical }?.getQueryParameter("label")
-        if (destination != null) {
-            vm.showAlerts = destination
-            if (vm.profile?.key == destination) vm.page = Page.Alerts
-        }
+        // An alert notification may belong to another profile than the open one.
+        if (destination != null) vm.openAlerts(destination)
         if (label != null) {
             if (vm.profile == null) vm.launchLabel = label else vm.scanned(label)
         }
@@ -94,6 +92,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             WorkshopTheme { AppScreen(this, vm) }
         }
+    }
+
+    // Live updates only while the app is visible; the background worker covers the rest.
+    override fun onStart() {
+        super.onStart()
+        vm.foreground(true)
+    }
+
+    override fun onStop() {
+        vm.foreground(false)
+        super.onStop()
     }
 }
 
@@ -196,38 +205,42 @@ fun AppScreen(activity: MainActivity, vm: StockViewModel) {
     }) { padding ->
         val inventoryState = key(p?.key) { androidx.compose.runtime.saveable.rememberSaveableStateHolder() }
         key(vm.page, p?.key) {
-            if (vm.page == Page.Inventory) {
-                inventoryState.SaveableStateProvider("inventory") { Inventory(vm, Modifier.fillMaxSize().padding(padding)) }
-            } else {
-                Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    when (vm.page) {
-                        Page.Connect -> Connect(vm)
+            val lazy = Modifier.fillMaxSize().padding(padding)
+            // Pages with long lists scroll lazily; the others share one scrolling column.
+            when (vm.page) {
+                Page.Inventory -> inventoryState.SaveableStateProvider("inventory") { Inventory(vm, lazy) }
 
-                        Page.Inventory -> Unit
+                Page.Move -> Move(vm, lazy)
 
-                        Page.Details -> Details(vm)
+                Page.Ams -> AmsPage(vm, lazy)
 
-                        Page.Form -> Form(vm)
+                Page.Alerts -> Alerts(vm, lazy)
 
-                        Page.Profiles -> Profiles(vm)
+                else -> {
+                    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        when (vm.page) {
+                            Page.Connect -> Connect(vm)
 
-                        Page.Alerts -> Alerts(vm)
+                            Page.Inventory, Page.Move, Page.Ams, Page.Alerts -> Unit
 
-                        Page.Move -> Move(vm)
+                            Page.Details -> Details(vm)
 
-                        Page.Ams -> AmsPage(vm)
+                            Page.Form -> Form(vm)
 
-                        Page.Scan -> {
-                            Heading(tr("QR-Code scannen", "Scan QR code"))
-                            CameraScan(vm::scanned)
+                            Page.Profiles -> Profiles(vm)
+
+                            Page.Scan -> {
+                                Heading(tr("QR-Code scannen", "Scan QR code"))
+                                CameraScan(vm::scanned)
+                            }
+
+                            Page.Nfc -> {
+                                Heading("NFC")
+                                TagScan(activity, vm)
+                            }
                         }
-
-                        Page.Nfc -> {
-                            Heading("NFC")
-                            TagScan(activity, vm)
-                        }
+                        Spacer(Modifier.height(16.dp))
                     }
-                    Spacer(Modifier.height(16.dp))
                 }
             }
         }
@@ -284,7 +297,7 @@ fun Profiles(vm: StockViewModel) {
                 Glyph(R.drawable.ic_server)
                 Text(p.user + " · " + p.url, fontWeight = FontWeight.Bold)
             }
-            Text(p.role)
+            Text(roleName(p.role))
             Row {
                 TextButton(onClick = { vm.activate(p) }) { Text(tr("Öffnen", "Open")) }
                 TextButton(onClick = { if (confirm == p.key) vm.forget(p) else confirm = p.key }) { Text(if (confirm == p.key) tr("Lokale Daten löschen?", "Delete local data?") else tr("Entfernen", "Remove")) }

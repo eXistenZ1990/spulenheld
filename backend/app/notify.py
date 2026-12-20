@@ -6,11 +6,13 @@ import os
 import smtplib
 import ssl
 import threading
+import urllib.error
 import urllib.parse
 import urllib.request
 from email.message import EmailMessage
 from typing import Literal
 
+from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, HTTPException
 from pydantic import Field, model_validator
 from sqlalchemy import delete as delete_notices
@@ -22,10 +24,14 @@ from . import overview
 from . import schemas as s
 from .auth import DB, Viewer
 from .db import engine
+from .net import NoRedirect
 from .printers import admin
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Notifications"])
+
+DEFAULT_SECONDS = 60
+SECURITY = ("starttls", "ssl", "none")
 
 TEXT = {
     "de": {
@@ -65,6 +71,35 @@ def describe(product):
     )
 
 
+def units(db) -> list[tuple[str, str, m.Ams]]:
+    """Printer name, printer status and unit of every AMS-like unit."""
+    rows = db.execute(
+        select(m.Printer.name, m.Printer.status, m.Ams)
+        .join(m.Ams, m.Ams.printer_id == m.Printer.id)
+        .where(m.Ams.kind != "external")
+    )
+    return [(name, status, unit) for name, status, unit in rows]
+
+
+def humid(unit: m.Ams, limit: int) -> bool:
+    return unit.humidity is not None and unit.humidity >= limit
+
+
+def unresolved(db) -> set[str]:
+    """Humidity alerts that are not current but not resolved either.
+
+    Only an online printer raises them, so a printer switched off at night
+    would otherwise drop the alert and send it again every morning. A notice
+    goes only once a known reading is below the limit or the unit is gone.
+    """
+    rules = db.get(m.Limits, 1) or overview.Thresholds()
+    return {
+        f"humid:{unit.id}"
+        for _, _, unit in units(db)
+        if unit.humidity is None or humid(unit, rules.humidity)
+    }
+
+
 def alerts(db) -> dict[str, str]:
     """Current alerts keyed by a stable identity, so each is sent once."""
     w = words()
@@ -90,13 +125,8 @@ def alerts(db) -> dict[str, str]:
         product = products[item["id"]]
         out[f"shop:{product.id}"] = w["shop"].format(describe(product), item["need"])
     limit = data["limits"].humidity
-    rows = db.execute(
-        select(m.Printer.name, m.Ams)
-        .join(m.Ams, m.Ams.printer_id == m.Printer.id)
-        .where(m.Printer.status == "online", m.Ams.kind != "external")
-    )
-    for name, unit in rows:
-        if unit.humidity is not None and unit.humidity >= limit:
+    for name, status, unit in units(db):
+        if status == "online" and humid(unit, limit):
             out[f"humid:{unit.id}"] = w["humid"].format(name, unit.kind, unit.humidity)
     for job in db.scalars(select(m.Job).filter_by(booking="review")):
         out[f"job:{job.id}"] = w["job"].format(job.name)
@@ -113,11 +143,6 @@ def alerts(db) -> dict[str, str]:
     return out
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
 opener = urllib.request.build_opener(NoRedirect)
 
 
@@ -125,6 +150,15 @@ def post(url: str, body: bytes, headers: dict[str, str]):
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     with opener.open(request, timeout=10) as response:
         response.read(1024)
+
+
+def smtp_security() -> str:
+    """SMTP_SECURITY in any case; an unknown value never falls back to plain."""
+    value = (os.getenv("SMTP_SECURITY") or "starttls").strip().lower()
+    if value not in SECURITY:
+        logger.error("SMTP_SECURITY %r is not starttls, ssl or none", value)
+        raise ValueError("SMTP_SECURITY must be starttls, ssl or none")
+    return value
 
 
 def mail(target: str, title: str, text: str):
@@ -137,7 +171,7 @@ def mail(target: str, title: str, text: str):
     msg["From"] = os.getenv("SMTP_FROM") or user
     msg["To"] = target
     msg.set_content(text)
-    security = os.getenv("SMTP_SECURITY", "starttls")
+    security = smtp_security()
     port = int(os.getenv("SMTP_PORT") or (465 if security == "ssl" else 587))
     context = ssl.create_default_context()
     smtp = (
@@ -178,13 +212,34 @@ def deliver(channel: m.Channel, title: str, items: list[tuple[str, str]]):
         )
 
 
+def failure(exc: BaseException) -> str:
+    """A translatable kind of delivery failure, without details or secrets."""
+    if isinstance(exc, smtplib.SMTPAuthenticationError) or (
+        isinstance(exc, urllib.error.HTTPError) and exc.code in (401, 403)
+    ):
+        return "auth"
+    if isinstance(exc, urllib.error.HTTPError):
+        return "refused"
+    if isinstance(exc, TimeoutError) or isinstance(
+        getattr(exc, "reason", None), TimeoutError
+    ):
+        return "timeout"
+    if isinstance(
+        exc, (urllib.error.URLError, ConnectionError, smtplib.SMTPConnectError)
+    ):
+        return "unreachable"
+    if isinstance(exc, (ValueError, KeyError, InvalidToken)):
+        return "config"
+    return "error"
+
+
 def attempt(channel, title, items) -> bool:
     try:
         deliver(channel, title, items)
         channel.status = "ok"
         return True
     except Exception as exc:  # noqa: BLE001 - report per channel without leaking secrets
-        channel.status = type(exc).__name__
+        channel.status = failure(exc)
         logger.warning("Notification channel %s failed: %s", channel.id, channel.status)
         return False
     finally:
@@ -199,10 +254,11 @@ def check(db) -> int:
     Returns the number of distinct alerts delivered in this check.
     """
     current = alerts(db)
+    kept = current.keys() | unresolved(db)
     sent: dict[int, set[str]] = {}
     for notice in db.scalars(select(m.Notice)):
         channel, _, key = notice.key.partition(":")
-        if key in current and channel.isdigit():
+        if key in kept and channel.isdigit():
             sent.setdefault(int(channel), set()).add(key)
         else:
             db.delete(notice)
@@ -226,8 +282,22 @@ def wake() -> None:
     nudge.set()
 
 
+def interval() -> int:
+    """NOTIFY_SECONDS; 0 or less switches notifications off."""
+    raw = os.getenv("NOTIFY_SECONDS", "").strip()
+    if not raw:
+        return DEFAULT_SECONDS
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        logger.warning("NOTIFY_SECONDS is not a number; using %s", DEFAULT_SECONDS)
+        return DEFAULT_SECONDS
+
+
 def loop(stop: threading.Event):
-    seconds = int(os.getenv("NOTIFY_SECONDS", "60"))
+    seconds = interval()
+    if seconds == 0:
+        return
     while True:
         nudge.wait(seconds)
         nudge.clear()

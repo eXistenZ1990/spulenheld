@@ -183,3 +183,32 @@ Follow the system light or dark setting with a fixed graphite and orange palette
 ## Printer picture transparency
 
 Preserve the PNG alpha channel in the web and Android interfaces. Let the card show through and use a soft radial highlight on graphite. A thin light edge around the picture keeps dark printers that fill the frame visible. Keep white printer parts intact by leaving the source colors unchanged.
+
+## Booking review fixes (2026-12-20)
+
+- Color decides which slot a sliced filament came from; whether Spulenheld knows the spool only breaks ties. Booking a known spool of the wrong color silently corrupted two weights, while an unknown slot only asks for review.
+- Auto refill and a spool swap at runout are booked in the order the spools ran, each up to its stored weight. The alternative, sending every multi-spool filament to review, would flag every refill although the order is physically clear.
+- With the AMS estimate enabled the AMS percentage is the source of truth for RFID spools; the booking records grams for costs and history but does not subtract them a second time.
+- Cancelling before any progress books nothing instead of asking for review, since there is nothing to correct.
+- App edits are protected like web edits: an unchanged weight keeps the server's weight. A queued edit the server refuses for good is discarded and named instead of blocking every later edit and the alert worker.
+
+## Review follow-ups, priority 2 (2026-12-20)
+
+- Web sessions last seven days and slide while in use; an expired sign-in is renewed in a dialog over the page so unsaved form input survives. Seven days suit a workshop tool on a home network; API tokens keep their year.
+- User management lives in the web UI because roles existed without any way to change them. The last admin and one's own account cannot be removed; an admin password reset ends that user's sessions.
+- Spools become empty automatically when bookings reach 0 g, but only a returning correction undoes that, so a manual "empty" is never overridden by usage.
+- A tagged tray asks before creating a spool and can take an existing one, which avoids duplicates after an import and half-used spools registered as full.
+- SQLite keeps ids of brands, products and locations unique with a floor table and ORM events instead of rebuilding the tables, which their foreign keys prevent inside a migration transaction.
+- A back-dated drying never increases the time in air; a same-day drying counts as just finished.
+- German color words are mapped in the client rather than stored, since the feeds are English.
+
+## Review follow-ups, priority 3 (2026-12-20)
+
+- Wrong passwords are throttled per user name and per client address in memory. A stranger can lock a name for 15 minutes; on a home or workshop network that is preferable to unlimited guessing, and the higher client limit keeps users behind one reverse proxy apart from a single attacker. X-Forwarded-For is not trusted, since it can be forged.
+- The FTPS data connection is pinned like the control connection, so a device on the LAN cannot feed a forged print file into the usage booking.
+
+## Review follow-ups, priority 4 (2026-12-20)
+
+- Changes are classified by what a commit wrote, in one ORM listener, instead of passing a flag at each of the forty call sites: new writers are covered automatically, and only core-statement writers must say so. Misclassifying towards "stock" costs a refresh; towards telemetry a stale page, so only well-known printer state counts as telemetry.
+- The duplicated store/record upsert in the two catalog sync modules stays for now: they differ in keys and failure handling, and merging them would touch both syncs without changing behavior.
+

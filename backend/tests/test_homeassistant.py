@@ -110,3 +110,35 @@ def test_discovery_messages_and_cleanup(client):  # noqa: F811
     removed = fake.published[before:]
     assert ("homeassistant/sensor/spulenheld_spool_1/config", "", True) in removed
     assert ("spulenheld/spool/1", "", True) in removed
+
+
+def test_publishes_follow_the_inventory_and_reconnects():
+    from app import reports
+
+    fake = FakeClient()
+    publisher = ha.Publisher(fake)
+    assert publisher.due(0.0)
+    publisher.published_at(0.0)
+    reports.changed()  # printer telemetry only
+    assert not publisher.due(10.0)
+    reports.changed(inventory=True)
+    assert publisher.due(10.0)
+    publisher.published_at(10.0)
+    # A broker restart loses retained states: publish again at once.
+    publisher.connected(fake, None, None, SimpleNamespace(is_failure=False))
+    assert publisher.due(11.0)
+    publisher.published_at(11.0)
+    assert publisher.due(11.0 + 301)
+
+
+def test_sensor_names_follow_the_notification_language(monkeypatch):
+    monkeypatch.setenv("NOTIFY_LANGUAGE", "en")
+    configs = dict(ha.messages({}, {}, "homeassistant", "spulenheld"))
+    count = json.loads(configs["homeassistant/sensor/spulenheld_count/config"])
+    assert count["name"] == "Spools"
+    monkeypatch.setenv("NOTIFY_LANGUAGE", "de")
+    configs = dict(ha.messages({}, {}, "homeassistant", "spulenheld"))
+    assert (
+        json.loads(configs["homeassistant/sensor/spulenheld_low/config"])["name"]
+        == "Fast leere Spulen"
+    )

@@ -194,13 +194,29 @@ def existing_product(db: Session, entry: m.CatalogEntry) -> m.Product | None:
     )
 
 
+def split_entry(db: Session, entry: m.CatalogEntry) -> cl.Split:
+    """Line and color of an entry, as the picker shows them."""
+    for named in split_names(db, entry.manufacturer):
+        if named.id == entry.id:
+            return named.part
+    return cl.Split(entry.name, "")
+
+
+def variant(finish: str, part: cl.Split) -> str:
+    """The finish, unless the line or color already names it."""
+    finish = finish.strip()
+    shown = f"{part.line} {part.color}".casefold()
+    return "" if not finish or finish.casefold() in shown else finish.title()
+
+
 def new_product(db: Session, entry: m.CatalogEntry, brand: m.Brand) -> m.Product:
+    part = split_entry(db, entry)
     product = m.Product(
         brand_id=brand.id,
-        name=entry.name,
+        name=part.line or entry.name,
         material=entry.material,
-        variant="",
-        color_name="",
+        variant=variant(entry.finish, part),
+        color_name=part.color,
         colors=entry.colors,
         diameter=entry.diameter,
         density=entry.density,
