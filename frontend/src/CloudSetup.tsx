@@ -233,10 +233,14 @@ function SignIn({
 
 export function CloudAccount({
   accountId,
+  selectedSerial,
+  importOnly = false,
   onAccount,
   onDevice,
 }: {
   accountId: number | null;
+  selectedSerial?: string;
+  importOnly?: boolean;
   onAccount: (id: number | null) => void;
   onDevice: (device: CloudDevice) => void;
 }) {
@@ -323,6 +327,7 @@ export function CloudAccount({
           {list.data?.map((d) => (
             <Button
               key={d.serial}
+              aria-pressed={selectedSerial === d.serial}
               type="button"
               variant="secondary"
               onClick={() => onDevice(d)}
@@ -334,7 +339,7 @@ export function CloudAccount({
           {list.error && <p role="alert">{list.error.message}</p>}
         </>
       )}
-      <p>{t("cloudSerialHint")}</p>
+      {!importOnly && !selectedSerial && <p>{t("cloudSerialHint")}</p>}
     </section>
   );
 }

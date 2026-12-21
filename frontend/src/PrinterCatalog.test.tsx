@@ -1,10 +1,11 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { beforeAll, afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import {
   byCode,
+  cloudModel,
   makers,
   matches,
   seriesOf,
@@ -81,6 +82,20 @@ async function startWizard() {
   fireEvent.click(
     await screen.findByRole("button", { name: "Drucker hinzufügen" }),
   );
+}
+
+// jsdom does not implement the modal dialog methods.
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+});
+
+function nextStep() {
+  fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
 }
 
 afterEach(() => {
@@ -193,6 +208,8 @@ it("adds a printer of another vendor without a connection", async () => {
     "checked",
     true,
   );
+  nextStep();
+  nextStep();
   fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
   await vi.waitFor(() =>
     expect(calls.some((c) => c.init?.method === "POST")).toBe(true),
@@ -337,6 +354,7 @@ it("recognises each discovered device anew unless a model was chosen", async () 
   fireEvent.click(
     await screen.findByRole("button", { name: /manuell eingeben/ }),
   );
+  nextStep();
   fireEvent.click(screen.getByRole("button", { name: "Im LAN suchen" }));
   fireEvent.click(await screen.findByRole("button", { name: /Links/ }));
   expect(screen.getByText("Bambu Lab P1S")).toBeTruthy();
@@ -361,6 +379,7 @@ it("hands cleared fields back to the next discovered device", async () => {
   fireEvent.click(
     await screen.findByRole("button", { name: /manuell eingeben/ }),
   );
+  nextStep();
   const model = screen.getByLabelText("Modell");
   fireEvent.change(model, { target: { value: "Eigenbau" } });
   fireEvent.change(model, { target: { value: "" } });
@@ -409,6 +428,8 @@ it("adds a printer of another vendor as Klipper / OctoPrint printer", async () =
   fireEvent.click(screen.getByRole("radio", { name: /Klipper/ }));
   expect(screen.getByText(/Druckerkarte eine Adresse/)).toBeTruthy();
   expect(screen.queryByLabelText("Seriennummer")).toBeNull();
+  nextStep();
+  nextStep();
   fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
   await vi.waitFor(() =>
     expect(calls.some((c) => c.init?.method === "POST")).toBe(true),
@@ -455,6 +476,146 @@ it("shows the address of an external printer instead of AMS and jobs", async () 
   expect(screen.getByText(/über Klipper \/ OctoPrint/)).toBeTruthy();
   expect(screen.queryByText("Noch keine AMS-Daten")).toBeNull();
   expect(calls.some((c) => c.url.includes("jobs"))).toBe(false);
+});
+
+it("validates manual entries without a catalog and discards a cancelled draft", async () => {
+  const calls = stub((url) =>
+    url.endsWith("printer-catalog")
+      ? { ...catalog, enabled: false, models: [] }
+      : empty,
+  );
+  await startWizard();
+  const dialog = await screen.findByRole("dialog", {
+    name: "Drucker hinzufügen",
+  });
+  fireEvent.click(
+    await screen.findByRole("radio", { name: /Ohne Verbindung/ }),
+  );
+  expect(dialog.querySelectorAll("ol li")).toHaveLength(3);
+  nextStep();
+  nextStep();
+  expect(screen.queryByRole("button", { name: "Speichern" })).toBeNull();
+  fireEvent.change(screen.getByLabelText("Name"), {
+    target: { value: "Werkstatt" },
+  });
+  fireEvent.change(screen.getByLabelText("Modell"), {
+    target: { value: "Eigenbau" },
+  });
+  nextStep();
+  expect(screen.getByText("Werkstatt")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Zurück" }));
+  expect(screen.getByLabelText("Name")).toHaveProperty("value", "Werkstatt");
+  fireEvent.click(screen.getByRole("button", { name: "Abbrechen" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(calls.some((c) => c.init?.method === "POST")).toBe(false);
+});
+
+it("matches Bambu cloud product names and codes without guessing other models", () => {
+  expect(cloudModel(models, "C12")?.ref).toBe("Bambu Lab/P1S");
+  expect(cloudModel(models, "Bambu Lab P1S")?.ref).toBe("Bambu Lab/P1S");
+  expect(cloudModel(models, " a1 ")?.ref).toBe("Bambu Lab/A1");
+  expect(cloudModel(models, "MK4S")).toBeUndefined();
+  expect(cloudModel(models, "A1 mini")).toBeUndefined();
+});
+
+it("imports a cloud device without choosing a model and clears it on account changes", async () => {
+  const calls = stub((url, init) => {
+    if (url.endsWith("printer-catalog")) return catalog;
+    if (url.endsWith("cloud/accounts"))
+      return [1, 2].map((id) => ({
+        id,
+        email: "account" + id + "@example.org",
+        region: "eu",
+        status: "online",
+      }));
+    if (url.endsWith("/devices"))
+      return [
+        { serial: "ABC", name: "Werkbank", model: "P1S", online: true },
+        { serial: "XYZ", name: "Keller", model: "N2S", online: false },
+      ];
+    return init?.method === "POST" ? { id: 2 } : empty;
+  });
+  await startWizard();
+  fireEvent.click(
+    await screen.findByRole("button", { name: /Aus Bambu Cloud/ }),
+  );
+  expect(screen.queryByRole("radio")).toBeNull();
+  await screen.findByRole("option", { name: /account1/ });
+  const account = screen.getByRole("combobox", { name: "Bambu-Konto" });
+  const next = screen.getByRole("button", { name: "Weiter" });
+  fireEvent.change(account, { target: { value: "1" } });
+  expect(next).toHaveProperty("disabled", true);
+  const load = () =>
+    fireEvent.click(
+      screen.getByRole("button", { name: "Drucker aus dem Konto laden" }),
+    );
+  load();
+  fireEvent.click(await screen.findByRole("button", { name: /Werkbank/ }));
+  expect(screen.getByText("Bambu Lab P1S")).toBeTruthy();
+  fireEvent.change(account, { target: { value: "2" } });
+  expect(screen.queryByText("Bambu Lab P1S")).toBeNull();
+  expect(next).toHaveProperty("disabled", true);
+  load();
+  fireEvent.click(await screen.findByRole("button", { name: /Keller/ }));
+  nextStep();
+  expect(screen.getByLabelText("Name")).toHaveProperty("value", "Keller");
+  expect(screen.getByLabelText("Seriennummer")).toHaveProperty("value", "XYZ");
+  expect(screen.getByText("Bambu Lab A1")).toBeTruthy();
+  nextStep();
+  expect(calls.some((c) => c.init?.method === "POST")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
+  await vi.waitFor(() =>
+    expect(calls.some((c) => c.init?.method === "POST")).toBe(true),
+  );
+  const post = calls.find((c) => c.init?.method === "POST");
+  expect(JSON.parse(String(post?.init?.body))).toMatchObject({
+    name: "Keller",
+    model: "Bambu Lab A1",
+    catalog_ref: "Bambu Lab/A1",
+    serial: "XYZ",
+    account_id: 2,
+    connection: "cloud",
+  });
+});
+
+it("keeps a picked catalog model when a cloud device reports another one", async () => {
+  const calls = stub((url, init) => {
+    if (url.endsWith("printer-catalog")) return catalog;
+    if (url.endsWith("cloud/accounts"))
+      return [{ id: 1, email: "a@example.org", region: "eu", status: "ok" }];
+    if (url.endsWith("/devices"))
+      return [{ serial: "XYZ", name: "Keller", model: "N2S", online: true }];
+    return init?.method === "POST" ? { id: 2 } : empty;
+  });
+  await startWizard();
+  fireEvent.click(await screen.findByRole("button", { name: /Bambu Lab/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Serie P/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Bambu Lab P1S/ }));
+  fireEvent.click(screen.getByRole("radio", { name: /Bambu Cloud/ }));
+  nextStep();
+  await screen.findByRole("option", { name: /a@example/ });
+  fireEvent.change(screen.getByRole("combobox", { name: "Bambu-Konto" }), {
+    target: { value: "1" },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Drucker aus dem Konto laden" }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /Keller/ }));
+  expect(
+    screen.getByText("Bambu Lab P1S", { selector: "strong" }),
+  ).toBeTruthy();
+  nextStep();
+  fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
+  await vi.waitFor(() =>
+    expect(calls.some((c) => c.init?.method === "POST")).toBe(true),
+  );
+  const post = calls.find((c) => c.init?.method === "POST");
+  expect(JSON.parse(String(post?.init?.body))).toMatchObject({
+    name: "Keller",
+    model: "Bambu Lab P1S",
+    catalog_ref: "Bambu Lab/P1S",
+    serial: "XYZ",
+  });
 });
 
 it("resets both maintenance counters after confirmation", async () => {

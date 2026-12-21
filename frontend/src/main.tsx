@@ -20,6 +20,7 @@ import {
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
+  Sparkles,
   Disc3,
   MapPin,
   ChevronRight,
@@ -57,6 +58,9 @@ import { DryingPanel } from "./Drying";
 import { Button } from "./ui/button";
 import "./style.css";
 import "./workshop.css";
+import "./motion.css";
+import { usePageMotion, openReel, useReelReturn } from "./pageMotion";
+import { Finder } from "./Finder";
 import { Filament, Gauge } from "./Filament";
 import { Dashboard, History } from "./Dashboard";
 import { Labels, Scanner, Tools } from "./Tools";
@@ -102,13 +106,49 @@ function Logo() {
     </div>
   );
 }
+const systemMotion = window.matchMedia(
+  "(prefers-reduced-motion: no-preference)",
+);
+function syncMotion() {
+  const enabled =
+    localStorage.getItem("motion") ?? String(systemMotion.matches);
+  document.documentElement.dataset.motion = enabled;
+}
+syncMotion();
+systemMotion.addEventListener("change", syncMotion);
+
 function Settings() {
+  const [motion, setMotion] = useState(
+    document.documentElement.dataset.motion === "true",
+  );
+  useEffect(() => {
+    const update = () =>
+      setMotion(document.documentElement.dataset.motion === "true");
+    systemMotion.addEventListener("change", update);
+    return () => systemMotion.removeEventListener("change", update);
+  }, []);
   const { i18n } = useTranslation();
   useEffect(() => {
     document.documentElement.lang = i18n.language;
   }, [i18n.language]);
   return (
     <div className="flex items-center gap-1">
+      <Button
+        variant="ghost"
+        className="motion-switch"
+        aria-label={t("animations")}
+        aria-pressed={motion}
+        title={t(motion ? "disableMotion" : "enableMotion")}
+        onClick={() => {
+          if (!motion === systemMotion.matches)
+            localStorage.removeItem("motion");
+          else localStorage.setItem("motion", String(!motion));
+          syncMotion();
+          setMotion(!motion);
+        }}
+      >
+        <Sparkles size={19} />
+      </Button>
       <Button
         variant="ghost"
         aria-label={t("language") + ": " + i18n.language.toUpperCase()}
@@ -258,7 +298,12 @@ function Summary({ data, k, r }: { data: Inventory; k: Section; r: Row }) {
       : data.spools.filter((x) => x.product_id === p.id).length;
     return (
       <div className="material-card">
-        <div className="material-art">
+        <div
+          className="material-art"
+          style={
+            { "--thread": colors[0] || "var(--orange)" } as React.CSSProperties
+          }
+        >
           <Filament
             colors={colors}
             level={spool ? Number(r.percent) / 100 : 1}
@@ -367,7 +412,8 @@ function Page({
   k: Section;
   write: boolean;
 }) {
-  const { id, action } = useParams(),
+  const { id: routeId, action } = useParams(),
+    { id, origin } = useReelReturn(k, routeId, action),
     nav = useNavigate(),
     client = useQueryClient();
   const [q, search] = useState(""),
@@ -380,8 +426,9 @@ function Page({
         : k === "spools" || k === "products",
     );
   const row = lookup(data, k, id ?? null);
+  // Page outlives record changes, so the mutation remembers its record.
   const del = useMutation({
-    mutationFn: () => api(k + "/" + id, "DELETE"),
+    mutationFn: (record: string) => api(k + "/" + record, "DELETE"),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ["inventory"] });
       nav("/" + k);
@@ -454,7 +501,7 @@ function Page({
                   )}
                   <Button
                     variant="ghost"
-                    onClick={() => confirm(t("confirm")) && del.mutate()}
+                    onClick={() => confirm(t("confirm")) && del.mutate(id)}
                   >
                     <Trash2 size={16} />
                     {t("remove")}
@@ -473,7 +520,9 @@ function Page({
                 <DryingPanel data={data} spool={row} write={write} />
               )}
               {k === "spools" && <History id={Number(row.id)} />}
-              {del.error && <p role="alert">{del.error.message}</p>}
+              {del.error && del.variables === id && (
+                <p role="alert">{del.error.message}</p>
+              )}
               <dl className="pair">
                 {fields[k]
                   .split(" ")
@@ -654,6 +703,7 @@ function Page({
             <Link
               className={grid ? "panel" : ""}
               key={String(r.id)}
+              onClick={(event) => openReel(event, nav, origin)}
               to={"/" + k + "/" + r.id}
             >
               <Summary {...{ data, k, r }} />
@@ -677,6 +727,7 @@ function ShortLink({ type }: { type: string }) {
   return <Navigate to={"/" + type + "/" + id} replace />;
 }
 function App() {
+  usePageMotion();
   const [online, setOnline] = useState(navigator.onLine);
   useEffect(() => {
     const off = () => setOnline(false);
@@ -766,6 +817,7 @@ function App() {
       </aside>
       <section>
         <header>
+          {inventory.data && !expired && <Finder data={inventory.data} />}
           <b className="account">
             <span aria-hidden="true">
               {user.username.slice(0, 1).toUpperCase()}
@@ -840,7 +892,11 @@ function App() {
                   path={"/" + k + "/:id?/:action?"}
                   element={
                     <Page
-                      key={location.pathname}
+                      key={
+                        k === "spools" || k === "products"
+                          ? k
+                          : location.pathname
+                      }
                       k={k}
                       write={role !== "reader"}
                       data={inventory.data}
@@ -866,7 +922,7 @@ createRoot(document.getElementById("root")!).render(
       })
     }
   >
-    <BrowserRouter>
+    <BrowserRouter useTransitions={false}>
       <App />
     </BrowserRouter>
   </QueryClientProvider>,

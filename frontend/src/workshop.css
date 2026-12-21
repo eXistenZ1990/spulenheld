@@ -440,7 +440,7 @@ main :is(.editor, .detail) details,
     display: none;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
+:root[data-motion="true"] {
   .tiles a,
   .filament {
     transition:

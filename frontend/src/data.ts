@@ -112,6 +112,15 @@ const labels: Record<string, string> = {
   allMaterials: "Alle Materialien|All materials",
   inStockOnly: "Vorrätig|In stock",
   allStatuses: "Alle Status|All statuses",
+  animations: "Animationen|Animations",
+  enableMotion: "Animationen einschalten|Enable animations",
+  disableMotion: "Animationen ausschalten|Disable animations",
+  quickFind: "Schnellsuche|Quick search",
+  findHint:
+    "Spule, Filament, Ort oder Seite …|Spool, filament, location or page …",
+  closeFinder: "Suche schließen|Close search",
+  findEmpty:
+    "Keine Treffer. Versuche einen kürzeren Suchbegriff.|No matches. Try a shorter search.",
   search: "Suchen …|Search …",
   edit: "Bearbeiten|Edit",
   save: "Speichern|Save",
@@ -204,6 +213,19 @@ const labels: Record<string, string> = {
     "Bitte gib für das geänderte Datum auch den damaligen Stundenstand an.|Enter the meter reading for the revised date.",
   maintenanceConfirm:
     "Wartung jetzt eintragen und beide Zähler zurücksetzen?|Record maintenance now and reset both counters?",
+  setupStart: "Start|Start",
+  setupLink: "Verbindung|Connection",
+  setupNext: "Weiter|Next",
+  closeSetup: "Assistent schließen|Close wizard",
+  printerDetails: "Druckerdaten|Printer details",
+  printerReview: "Prüfen|Review",
+  setup_model:
+    "Welchen Drucker möchtest du hinzufügen?|Which printer would you like to add?",
+  setup_connection:
+    "Wie möchtest du den Drucker nutzen?|How would you like to use this printer?",
+  setup_printerDetails: "Gib die Druckerdaten ein|Enter your printer details",
+  setup_printerReview:
+    "Prüfe deine Angaben und Optionen|Review your details and options",
   addPrinter: "Drucker hinzufügen|Add printer",
   model: "Modell|Model",
   serial: "Seriennummer|Serial number",

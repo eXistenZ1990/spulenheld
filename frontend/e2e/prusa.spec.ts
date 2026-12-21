@@ -63,7 +63,16 @@ test("a Prusa printer books a print over PrusaLink", async ({ page }) => {
   ).json();
 
   await page.getByRole("navigation").getByText("Drucker").click();
-  await page.getByRole("button", { name: "Drucker hinzufügen" }).click();
+  const launch = page.getByRole("button", { name: "Drucker hinzufügen" });
+  const setup = page.getByRole("dialog");
+  await launch.click();
+  await expect(setup).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(setup).toBeHidden();
+  await expect(launch).toBeFocused();
+  await launch.click();
+  await expect(setup.getByPlaceholder(/MK4S/)).toBeVisible({ timeout: 30000 });
+  await page.setViewportSize({ width: 390, height: 844 });
   // Pick the MK4S from the printer catalog; without a catalog (offline)
   // enter the model by hand.
   const search = page.getByPlaceholder(/MK4S/);
@@ -77,16 +86,34 @@ test("a Prusa printer books a print over PrusaLink", async ({ page }) => {
     await tile.click();
   } else {
     await page.getByText(/manuell eingeben/).click();
-    await page.getByLabel("Modell", { exact: true }).fill("Prusa MK4S");
   }
   await page.getByRole("radio", { name: /PrusaLink/ }).check();
-  await page.getByLabel("Name", { exact: true }).fill("Werkstatt MK4S");
+  const dialog = page.getByRole("dialog", { name: "Drucker hinzufügen" });
+  const next = dialog.getByRole("button", { name: "Weiter" });
+  await expect(
+    dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).resolves.toBe(true);
+  await next.click();
+  if (!listed)
+    await dialog.getByLabel("Modell", { exact: true }).fill("Prusa MK4S");
+  await dialog.getByLabel("Name", { exact: true }).fill("Werkstatt MK4S");
   await page.getByLabel(/IP oder Hostname/).fill("prusa:8080");
   await expect(page.getByLabel("Benutzer")).toHaveValue("maker");
   await page.getByLabel("Passwort oder API-Key").fill("demo-only");
   await page.getByRole("button", { name: "Verbindung testen" }).click();
   await expect(page.getByText(/Verbunden: Demo MK4S/)).toBeVisible();
-  await page.getByRole("button", { name: "Speichern" }).click();
+  await next.click();
+  await expect(
+    dialog.getByText("Werkstatt MK4S", { exact: true }),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Zurück" }).click();
+  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(
+    "Werkstatt MK4S",
+  );
+  await next.click();
+  await dialog.getByRole("button", { name: "Speichern" }).click();
+  await expect(dialog).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   await expect(
     page.getByText("Eingelegte Spule", { exact: true }),

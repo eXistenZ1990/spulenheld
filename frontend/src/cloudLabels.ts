@@ -15,7 +15,8 @@ export const cloudLabels = {
   pros: "Vorteile|Pros",
   cons: "Nachteile|Cons",
   cloudAccount: "Bambu-Konto|Bambu account",
-  cloudNewAccount: "Neues Konto anmelden|Sign in to a new account",
+  cloudNewAccount:
+    "Bestehendes Bambu-Konto verbinden|Connect an existing Bambu account",
   cloudEmail: "E-Mail|Email",
   cloudPassword: "Passwort|Password",
   cloudRegion: "Region|Region",
@@ -28,6 +29,11 @@ export const cloudLabels = {
   cloudSignIn: "Anmelden|Sign in",
   cloudPasswordNote:
     "Das Passwort wird nur zur Anmeldung an Bambu weitergegeben und nicht gespeichert. Gespeichert wird ein verschlüsseltes Token.|Your password is only passed to Bambu to sign in and is never stored. An encrypted token is stored instead.",
+  cloudImport: "Aus Bambu Cloud übernehmen|Import from Bambu Cloud",
+  cloudImportHint:
+    "Drucker aus deinem Konto wählen. Modell, Name und Seriennummer werden übernommen.|Choose a printer from your account to fill in its model, name and serial number.",
+  cloudChoose:
+    "Wähle dein Bambu-Konto und lade deine Drucker|Choose your Bambu account and load your printers",
   cloudDevices: "Drucker aus dem Konto laden|Load printers from account",
   cloudNoFiles:
     "Im Cloud-Modus werden keine Druckdateien vom Drucker geladen. Verbrauch nach dem Druck unter Druckaufträge bestätigen.|Cloud mode does not download print files. Confirm usage under print jobs after printing.",

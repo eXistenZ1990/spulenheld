@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import {
+  CloudDownload,
+  ChevronRight,
   Plus,
   Pencil,
   Trash2,
@@ -14,12 +16,13 @@ import {
 import { t, api, lookup, place, title, type Inventory, type Row } from "./data";
 import { Button } from "./ui/button";
 import { Filament, Gauge } from "./Filament";
+import { PrinterDialog, type PrinterStep } from "./PrinterDialog";
 import { CompleteService, ServiceHistory } from "./ServiceHistory";
 import { Jobs } from "./Jobs";
 import {
   ModelPicture,
   PrinterPicker,
-  byCode,
+  cloudModel,
   printerCatalogQuery,
   type PrinterModel,
 } from "./PrinterCatalog";
@@ -235,10 +238,11 @@ function Wizard({
     reset: false,
   });
   const wasUnlinked = !printer || unlinked(printer.connection);
-  const [step, setStep] = useState<"catalog" | "form">(
-    printer ? "form" : "catalog",
+  const [step, setStep] = useState<PrinterStep>(
+    printer ? "connection" : "model",
   );
   // Manual entry hides any catalog model, also one inferred from the device.
+  const [cloudImport, setCloudImport] = useState(false);
   const [manual, setManual] = useState(false);
   // A model the user picked or typed is kept when a device is chosen later.
   const [explicit, setExplicit] = useState(!!printer?.catalog_ref);
@@ -273,6 +277,9 @@ function Wizard({
     setExplicit(true);
     set((f) => ({
       ...f,
+      ...(!printer && f.catalog_ref !== m.ref
+        ? { code: "", serial: "", host: "", account_id: null }
+        : {}),
       model: m.full_name,
       catalog_ref: m.ref,
       name: named ? f.name : m.full_name,
@@ -283,11 +290,11 @@ function Wizard({
           : "none"
         : linkedMode(m.protocol, f.connection, !printer),
     }));
-    setStep("form");
+    setStep("connection");
   };
-  // Discovery and cloud report Bambu device codes such as "C12".
+  // Discovery reports device codes such as "C12"; the cloud also product names.
   const recognise = (code: string) => {
-    const known = byCode(models, code);
+    const known = cloudModel(models, code);
     return { model: known?.full_name ?? code, catalog_ref: known?.ref ?? null };
   };
   /** Model fields for a newly selected device, unless the user chose one. */
@@ -354,39 +361,21 @@ function Wizard({
     },
     onSuccess: close,
   });
-  if (step === "catalog" && catalog.data?.enabled !== false)
-    return (
-      <div className="grid gap-3">
-        <h1 ref={heading} tabIndex={-1}>
-          {printer ? t("edit") : t("addPrinter")}
-        </h1>
-        <PrinterPicker
-          connectableOnly={serialFixed}
-          onPick={choose}
-          onManual={() => {
-            setManual(true);
-            set((f) => ({ ...f, catalog_ref: null }));
-            setStep("form");
-          }}
-        />
-        <div>
-          <Button type="button" variant="secondary" onClick={close}>
-            {t("cancel")}
-          </Button>
-        </div>
-      </div>
-    );
-  return (
-    <form
-      className="panel editor"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save.mutate();
+  const hasCatalog = catalog.data?.enabled !== false;
+  const active = step === "model" && !hasCatalog ? "connection" : step;
+  const picker = (
+    <PrinterPicker
+      connectableOnly={serialFixed}
+      onPick={choose}
+      onManual={() => {
+        setManual(true);
+        set((f) => ({ ...f, catalog_ref: null }));
+        setStep("connection");
       }}
-    >
-      <h2 ref={heading} tabIndex={-1}>
-        {printer ? t("edit") : t("addPrinter")}
-      </h2>
+    />
+  );
+  const modelControls = (
+    <>
       {chosen && (
         <div className="chosen-model">
           <ModelPicture
@@ -403,7 +392,7 @@ function Wizard({
             <Button
               type="button"
               variant="ghost"
-              onClick={() => setStep("catalog")}
+              onClick={() => setStep("model")}
             >
               {t("printerCatalogChange")}
             </Button>
@@ -422,14 +411,14 @@ function Wizard({
         </div>
       )}
       {!chosen && catalog.data?.enabled && (
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => setStep("catalog")}
-        >
+        <Button type="button" variant="ghost" onClick={() => setStep("model")}>
           {t("printerCatalogTitle")}
         </Button>
       )}
+    </>
+  );
+  const connectionControls = (
+    <>
       {fixed && <p>{t("printerCatalogUnconnectable")}</p>}
       <ModeChoice
         value={form.connection}
@@ -442,38 +431,56 @@ function Wizard({
           set({
             ...form,
             connection,
+            ...(!printer && connection !== form.connection
+              ? { code: "", serial: "", host: "", account_id: null }
+              : {}),
             ...(connection === "local" ? { verify: true, files: true } : {}),
           })
         }
       />
       {external && <p>{t("externalGuide")}</p>}
+    </>
+  );
+  const accountPicker = (
+    <CloudAccount
+      accountId={form.account_id}
+      selectedSerial={form.serial}
+      importOnly={cloudImport}
+      onAccount={(account_id) =>
+        set((f) => ({
+          ...f,
+          account_id,
+          ...(!printer && (cloudImport || !explicit)
+            ? { model: "", catalog_ref: null, name: named ? f.name : "" }
+            : {}),
+          // A serial picked from another account must not be saved here.
+          serial: serialFixed ? f.serial : "",
+        }))
+      }
+      onDevice={(d) => {
+        // The import starts without a model; a picked one is kept otherwise.
+        const fields = fromDevice(d.model);
+        set((f) => ({
+          ...f,
+          // The serial of an existing printer cannot change.
+          serial: serialFixed ? f.serial : d.serial,
+          name: named ? f.name : d.name,
+          ...fields,
+        }));
+      }}
+    />
+  );
+  const details = (
+    <>
       {none ? null : prusa ? (
         <>
           <p>{t("prusaGuide")}</p>
           <p>{t("prusaPlain")}</p>
         </>
       ) : cloud ? (
-        <CloudAccount
-          accountId={form.account_id}
-          onAccount={(account_id) =>
-            set((f) => ({
-              ...f,
-              account_id,
-              // A serial picked from another account must not be saved here.
-              serial: serialFixed ? f.serial : "",
-            }))
-          }
-          onDevice={(d) => {
-            const fields = fromDevice(d.model);
-            set((f) => ({
-              ...f,
-              // The serial of an existing printer cannot change.
-              serial: serialFixed ? f.serial : d.serial,
-              name: named ? f.name : d.name,
-              ...fields,
-            }));
-          }}
-        />
+        cloudImport ? null : (
+          accountPicker
+        )
       ) : (
         <>
           <p>{t("guide")}</p>
@@ -534,6 +541,8 @@ function Wizard({
             <label key={key}>
               {t(prusa ? (prusaFields[key] ?? key) : key)}
               <input
+                min={key === "extruders" ? 1 : undefined}
+                max={key === "extruders" ? 8 : undefined}
                 readOnly={key === "serial" && serialFixed}
                 type={
                   key === "code"
@@ -581,6 +590,10 @@ function Wizard({
           model={form.model}
         />
       )}
+    </>
+  );
+  const options = (
+    <>
       <label>
         {t("watts")}
         <input
@@ -683,6 +696,128 @@ function Wizard({
       {form.connection === "local" && printer?.fingerprint && (
         <p className="break-all">SHA-256 · {printer.fingerprint}</p>
       )}
+    </>
+  );
+  if (!printer) {
+    const mode = {
+      local: "modeLocal",
+      cloud: "modeCloud",
+      none: "modeNone",
+      external: "modeExternal",
+      prusalink: "modePrusa",
+    }[form.connection];
+    return (
+      <PrinterDialog
+        step={active}
+        hasCatalog={hasCatalog}
+        cloudImport={cloudImport}
+        change={(next) => {
+          save.reset();
+          if (next === "model") setCloudImport(false);
+          setStep(next);
+        }}
+        close={close}
+        save={() => save.mutate()}
+        busy={save.isPending}
+        blocked={
+          (active === "connection" &&
+            cloudImport &&
+            (!form.account_id || !form.serial)) ||
+          (active === "printerDetails" && cloud && !form.account_id)
+        }
+        error={save.error?.message}
+      >
+        {active === "model" && (
+          <>
+            <button
+              type="button"
+              className="cloud-import"
+              onClick={() => {
+                setCloudImport(true);
+                setManual(false);
+                setExplicit(false);
+                set((f) => ({
+                  ...f,
+                  connection: "cloud",
+                  code: "",
+                  host: "",
+                  serial: "",
+                  model: "",
+                  name: named ? f.name : "",
+                  catalog_ref: null,
+                }));
+                setStep("connection");
+              }}
+            >
+              <CloudDownload size={25} />
+              <span>
+                <strong>{t("cloudImport")}</strong>
+                <small>{t("cloudImportHint")}</small>
+              </span>
+              <ChevronRight size={19} />
+            </button>
+            {picker}
+          </>
+        )}
+        {(active === "connection" || active === "printerDetails") && chosen && (
+          <div className="chosen-model">
+            <ModelPicture id={chosen.id} modelRef={chosen.ref} size={56} />
+            <strong>{chosen.full_name}</strong>
+          </div>
+        )}
+        {active === "connection" &&
+          (cloudImport ? accountPicker : connectionControls)}
+        {active === "printerDetails" && details}
+        {active === "printerReview" && (
+          <>
+            <div className="setup-review">
+              {chosen && (
+                <ModelPicture id={chosen.id} modelRef={chosen.ref} size={96} />
+              )}
+              <div>
+                <strong>{form.name}</strong>
+                <p>{form.model}</p>
+                <p>
+                  {t(mode)}
+                  {!none && !cloud && " · " + form.host}
+                </p>
+              </div>
+            </div>
+            {options}
+          </>
+        )}
+      </PrinterDialog>
+    );
+  }
+  if (active === "model")
+    return (
+      <div className="grid gap-3">
+        <h1 ref={heading} tabIndex={-1}>
+          {t("edit")}
+        </h1>
+        {picker}
+        <div>
+          <Button type="button" variant="secondary" onClick={close}>
+            {t("cancel")}
+          </Button>
+        </div>
+      </div>
+    );
+  return (
+    <form
+      className="panel editor"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+    >
+      <h2 ref={heading} tabIndex={-1}>
+        {printer ? t("edit") : t("addPrinter")}
+      </h2>
+      {modelControls}
+      {connectionControls}
+      {details}
+      {options}
       {save.error && <p role="alert">{save.error.message}</p>}
       <div className="flex gap-2">
         <Button disabled={save.isPending || (cloud && !form.account_id)}>
@@ -857,14 +992,13 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
   const { printers, removed, discovery } = live.data;
   const admin = role === "admin",
     write = role !== "reader";
-  if (editing)
+  if (editing && editing !== "new")
     return (
       <Wizard
-        printer={editing === "new" ? undefined : editing}
+        printer={editing}
         totalHours={
-          overview.data?.maintenance?.find(
-            (item) => item.id === (editing === "new" ? undefined : editing.id),
-          )?.total_hours
+          overview.data?.maintenance?.find((item) => item.id === editing.id)
+            ?.total_hours
         }
         close={refresh}
         discovery={discovery}
@@ -877,12 +1011,15 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
           {t("printers")} <small>{printers.length}</small>
         </h1>
         {admin && (
-          <Button onClick={() => edit("new")}>
+          <Button aria-haspopup="dialog" onClick={() => edit("new")}>
             <Plus size={18} />
             {t("addPrinter")}
           </Button>
         )}
       </div>
+      {admin && editing === "new" && (
+        <Wizard close={refresh} discovery={discovery} />
+      )}
       {action.error && <p role="alert">{action.error.message}</p>}
       {!!removed.length && (
         <div className="panel p-5 grid gap-3">

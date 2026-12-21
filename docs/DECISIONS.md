@@ -212,8 +212,17 @@ Preserve the PNG alpha channel in the web and Android interfaces. Let the card s
 - Changes are classified by what a commit wrote, in one ORM listener, instead of passing a flag at each of the forty call sites: new writers are covered automatically, and only core-statement writers must say so. Misclassifying towards "stock" costs a refresh; towards telemetry a stale page, so only well-known printer state counts as telemetry.
 - The duplicated store/record upsert in the two catalog sync modules stays for now: they differ in keys and failure handling, and merging them would touch both syncs without changing behavior.
 
+## Printer maintenance
+
 - Allow per-printer service intervals, defaulting to 180 elapsed days or 500 recorded printing hours, whichever comes first. These are general reminders independent of manufacturer schedules. Until the first service use the purchase date if known, otherwise the earlier of registration and first recorded job. A meter reading replaces the lifetime total at entry to avoid counting historical jobs twice. After a confirmed service, correcting the lifetime reading leaves the service window unchanged. For existing printers without history, tracking starts at migration. Count ended jobs including failures, clipping intervals at the last service. Open jobs may be stale and only count once an end time exists.
-
 - Order maintenance by local service date, then highest meter reading and newest entry ID. Use the exact UTC time for immediate confirmations and the difference between lifetime readings for backdated entries. A historical reading never replaces the current printer meter. Deleting an entry recalculates reminders from the remaining history. Preserve the exact confirmation timestamp for notes-only edits. A corrected service date or meter reading switches the entry to the same calculation as a backdated service.
-
 - Keep a complete checklist snapshot with each service so that corrections remain possible after a task is renamed or removed. The operator confirms the service even if some tasks remain open. Marking individual tasks has no effect on the maintenance interval.
+
+## Web navigation and animation
+
+- Use a native modal dialog for quick search to keep keyboard focus inside the overlay and support Escape. Reuse the inventory query so offline search works without a second index or backend service.
+- Use finite CSS animations and interactions with a system default and an explicit per-browser opt-in for reduced-motion environments. Keep stock values readable while gauges animate and avoid replaying entrance animations on telemetry updates.
+- Name only the selected reel for a view transition. Other cards can show the same product. Keep modified clicks and unsupported browsers on normal router links. Animate the main content on other route changes so the shell stays in place.
+- Detect return trips from the route change so the in-app back link and browser history use the same animation. Resolve the destination by record path, never by list position. When a record disappears from the filtered inventory, allow navigation without a matching reel.
+- Use a modal for new printers and keep editing inline. Preserve draft values across steps, clear connection credentials when switching protocols and exclude secrets from the review. The catalog can be skipped for manual entry. Use a scrollable body with persistent navigation on small screens.
+- Select a Bambu printer from its account without a prior catalog choice. Keep device loading explicit, verify details before saving and never guess a model from a partial name. A model picked from the catalog first stays when the selected device reports another one.

@@ -1,0 +1,148 @@
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { ArrowUpRight, Search, X, MapPin, Tag, Compass } from "lucide-react";
+import { lookup, place, sections, t, title, type Inventory } from "./data";
+import { Filament } from "./Filament";
+import { Button } from "./ui/button";
+
+function results(data: Inventory, query: string) {
+  const words = query.toLowerCase().trim().split(/\s+/);
+  const matches = (value: string) =>
+    words.every((word) => value.toLowerCase().includes(word));
+  const items = ["dashboard", ...sections, "printers", "costs", "tools"]
+    .filter((key) => matches(t(key)))
+    .map((key) => ({
+      path: "/" + key,
+      name: t(key),
+      hint: "",
+      art: <Compass />,
+    }));
+  if (!query.trim()) return items;
+  for (const key of sections) {
+    for (const row of data[key]) {
+      const spool = key === "spools";
+      const name = title(data, key, row);
+      const hint = spool
+        ? [row.number, row.remaining + " g", place(data, row.location_id)].join(
+            " · ",
+          )
+        : t(key);
+      if (!matches(name + " " + hint)) continue;
+      const product = spool
+        ? lookup(data, "products", row.product_id)
+        : key === "products"
+          ? row
+          : null;
+      items.push({
+        path: "/" + key + "/" + row.id,
+        name,
+        hint,
+        art: product ? (
+          <Filament
+            colors={Array.isArray(product.colors) ? product.colors : []}
+            level={spool ? Number(row.percent) / 100 : 1}
+          />
+        ) : key === "brands" ? (
+          <Tag />
+        ) : (
+          <MapPin />
+        ),
+      });
+      if (items.length === 40) return items;
+    }
+  }
+  return items;
+}
+
+export function Finder({ data }: { data: Inventory }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const items = open ? results(data, query) : [];
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (document.querySelector("dialog[open]:not(.finder)")) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (!e.repeat) setOpen((value) => !value);
+      }
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, []);
+  useEffect(() => {
+    if (open) dialog.current?.showModal();
+    else dialog.current?.close();
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+  };
+  return (
+    <>
+      <Button
+        variant="secondary"
+        className="finder-trigger"
+        aria-label={t("quickFind")}
+        aria-haspopup="dialog"
+        aria-keyshortcuts="Control+k Meta+k"
+        onClick={() => setOpen(true)}
+      >
+        <Search size={18} />
+        <span>{t("quickFind")}</span>
+        <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"} K</kbd>
+      </Button>
+      <dialog
+        className="finder"
+        ref={dialog}
+        onClose={close}
+        aria-label={t("quickFind")}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) close();
+        }}
+        onKeyDown={(e) => {
+          const root = e.currentTarget;
+          const links = Array.from(root.querySelectorAll("a"));
+          const index = links.findIndex((link) => link === e.target);
+          if (
+            e.target instanceof HTMLInputElement &&
+            e.key === "Enter" &&
+            !e.nativeEvent.isComposing
+          )
+            links[0]?.click();
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            const next = index + (e.key === "ArrowDown" ? 1 : -1);
+            (links[next] ?? root.querySelector("input"))?.focus();
+          }
+        }}
+      >
+        <div className="finder-field">
+          <Search size={21} />
+          <input
+            aria-label={t("quickFind")}
+            placeholder={t("findHint")}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <Button variant="ghost" aria-label={t("closeFinder")} onClick={close}>
+            <X size={20} />
+          </Button>
+        </div>
+        <div className="finder-list" key={query}>
+          {items.map(({ path, name, hint, art }) => (
+            <Link key={path} to={path} onClick={close}>
+              <span>{art}</span>
+              <div>
+                {name}
+                {hint && <small>{hint}</small>}
+              </div>
+              <ArrowUpRight size={17} />
+            </Link>
+          ))}
+          {open && !items.length && <p role="status">{t("findEmpty")}</p>}
+        </div>
+      </dialog>
+    </>
+  );
+}

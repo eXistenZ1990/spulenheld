@@ -1,0 +1,419 @@
+/* A changing fill width only lays out its own fixed-height track. */
+.weight-track,
+.bar {
+  contain: layout paint;
+}
+header .finder-trigger {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 0.88rem;
+  background: var(--bg);
+}
+.finder-trigger kbd {
+  font: inherit;
+  font-size: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 2px 6px;
+  margin-left: 24px;
+}
+@media (max-width: 860px) {
+  header .finder-trigger :is(span, kbd) {
+    display: none;
+  }
+  header .finder-trigger {
+    padding: 0;
+    min-width: 42px;
+  }
+}
+body:has(.finder[open]) {
+  overflow: hidden;
+}
+.finder {
+  margin: min(12dvh, 110px) auto auto;
+  width: min(560px, 94vw);
+  padding: 0;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  box-shadow: 0 28px 95px #0006;
+}
+.finder::backdrop {
+  background: #09090e88;
+  backdrop-filter: blur(7px);
+}
+.finder-field,
+.finder-list a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.finder-field {
+  padding: 10px 8px 10px 20px;
+  border-bottom: 1px solid var(--line);
+  color: var(--accent);
+}
+.finder-field input {
+  flex: 1;
+  padding: 0;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font-size: 1rem;
+}
+.finder-field:focus-within {
+  border-color: var(--accent);
+}
+.finder-list {
+  max-height: 60dvh;
+  overflow: auto;
+  padding: 8px;
+  overscroll-behavior: contain;
+}
+.finder-list p {
+  padding: 24px;
+  text-align: center;
+}
+.finder-list a {
+  padding: 9px 14px;
+  border-radius: 14px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.finder-list a > span {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  flex: none;
+  color: var(--accent);
+}
+.finder-list small {
+  display: block;
+  color: var(--muted);
+  font-weight: 500;
+  margin-top: 3px;
+}
+.finder-list a > svg {
+  margin-left: auto;
+  flex: none;
+  color: var(--muted);
+}
+.finder-list a:is(:hover, :focus-visible),
+.finder:has(input:focus) .finder-list:not(:has(a:hover)) a:first-child {
+  background: var(--soft);
+  box-shadow: inset 3px 0 var(--orange);
+}
+.motion-switch[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--soft);
+}
+@media (max-width: 480px) {
+  .shell header .account {
+    display: none;
+  }
+  .shell header .inline-flex {
+    padding-inline: 7px;
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    translate: 0 22px;
+  }
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+    scale: 0.96;
+    translate: 0 -12px;
+  }
+}
+@keyframes wind {
+  from {
+    scale: 0 1;
+  }
+}
+@keyframes settle {
+  from {
+    opacity: 0;
+    scale: 0.85;
+    rotate: 14deg;
+  }
+  70% {
+    scale: 1.025;
+    rotate: -2deg;
+  }
+}
+@keyframes calibrate {
+  from {
+    rotate: -78deg;
+    opacity: 0;
+  }
+}
+@keyframes trace {
+  from {
+    stroke-dashoffset: 110;
+    stroke-dasharray: 110;
+  }
+  to {
+    stroke-dashoffset: 0;
+    stroke-dasharray: 110;
+  }
+}
+@keyframes dim {
+  from {
+    opacity: 0;
+  }
+}
+:root[data-motion="true"] {
+  .finder[open] {
+    animation: reveal 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .finder[open]::backdrop {
+    animation: dim 0.2s ease-out;
+  }
+
+  .logo svg :is(circle, path) {
+    animation: trace 0.85s ease-out;
+  }
+  .orbit:before,
+  .orbit:after {
+    animation: calibrate 1.65s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .orbit:after {
+    animation-duration: 1s;
+  }
+  .hero-spool {
+    animation: settle 0.9s cubic-bezier(0.22, 0.85, 0.32, 1);
+  }
+  .dashboard .pair > article,
+  .rows > a,
+  .tiles > a,
+  .detail,
+  .login form,
+  .device {
+    animation: arrive 0.55s ease-out backwards;
+  }
+  :is(.dashboard .pair, .tiles, .rows) > :nth-child(2) {
+    animation-delay: 45ms;
+  }
+  :is(.dashboard .pair, .tiles, .rows) > :nth-child(3) {
+    animation-delay: 90ms;
+  }
+  :is(.dashboard .pair, .tiles, .rows) > :nth-child(4) {
+    animation-delay: 135ms;
+  }
+  .weight-track i,
+  .bar > div {
+    transform-origin: left;
+    animation: wind 0.72s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: width 0.5s ease;
+  }
+  .reel-windows {
+    transition: transform 0.65s cubic-bezier(0.18, 0.8, 0.22, 1);
+  }
+  :is(.tiles a, .rows a, .bay, .detail .material-art, .finder-list a):is(
+      :hover,
+      :focus-visible
+    )
+    .reel-windows {
+    transform: rotate(69deg);
+  }
+  .tiles .material-art:before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(
+      ellipse at 50% 70%,
+      color-mix(in srgb, var(--accent) 21%, transparent),
+      transparent 68%
+    );
+    opacity: 0;
+    transition: opacity 0.4s;
+  }
+  .tiles a:is(:hover, :focus-visible) .material-art:before {
+    opacity: 1;
+  }
+  button:enabled:active {
+    scale: 0.97;
+  }
+  .category-mark {
+    transition:
+      rotate 0.35s ease,
+      scale 0.35s ease;
+  }
+  a:is(:hover, :focus-visible) .category-mark {
+    rotate: -12deg;
+    scale: 1.12;
+  }
+  nav a svg,
+  .summary-arrow,
+  .material-title svg {
+    transition: translate 0.24s ease;
+  }
+  nav a:hover svg {
+    translate: 0 -2px;
+  }
+  a:hover :is(.summary-arrow, .material-title svg) {
+    translate: 3px;
+  }
+}
+.detail .material-art {
+  isolation: isolate;
+  background:
+    radial-gradient(
+      ellipse at center,
+      color-mix(in srgb, var(--thread) 38%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(#ffffff20 0.8px, transparent 1px) center/14px 14px,
+    linear-gradient(140deg, #323338, #141417);
+  color: #fff;
+  padding-block: 14px;
+}
+.detail .material-art::before,
+.detail .material-art::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  width: min(88%, 224px);
+  aspect-ratio: 1;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  border-radius: 50%;
+  z-index: -1;
+}
+.detail .material-art:before {
+  background: repeating-conic-gradient(
+    #ffffff6b 0 0.45deg,
+    transparent 0.45deg 5deg
+  );
+  mask: radial-gradient(closest-side, transparent 95%, black 96%);
+}
+.detail .material-art:after {
+  background: conic-gradient(
+    from 25deg,
+    transparent 5%,
+    color-mix(in srgb, var(--thread), white 35%) 25%,
+    transparent 25% 55%,
+    var(--accent) 75%,
+    transparent 75%
+  );
+  mask: radial-gradient(
+    closest-side,
+    transparent 87%,
+    black 88% 89%,
+    transparent 90%
+  );
+}
+@keyframes reel-spin {
+  from {
+    rotate: -162deg;
+  }
+  to {
+    rotate: 0deg;
+  }
+}
+@keyframes halo {
+  from {
+    rotate: -135deg;
+    scale: 0.62;
+    opacity: 0;
+  }
+  to {
+    rotate: 0deg;
+    scale: 1;
+    opacity: 1;
+  }
+}
+@keyframes launch {
+  0%,
+  100% {
+    scale: 1;
+    rotate: 0deg;
+  }
+  45% {
+    scale: 1.26;
+    rotate: -13deg;
+    filter: drop-shadow(0 18px 12px #0006);
+  }
+}
+@keyframes nav-light {
+  from {
+    background-position: 120% center;
+  }
+  to {
+    background-position: -20% center;
+  }
+}
+@keyframes lift {
+  from {
+    opacity: 0;
+    translate: 0 20px;
+  }
+}
+:root[data-motion="true"] {
+  nav a.active {
+    background-image: linear-gradient(
+      110deg,
+      transparent 38%,
+      #fff7 50%,
+      transparent 62%
+    );
+    background-size: 320% 100%;
+    animation: nav-light 0.72s ease-out;
+  }
+  .detail:has(.filament) {
+    animation: none;
+  }
+  .detail .material-art:before {
+    animation: halo 1.15s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .detail .material-art:after {
+    animation: halo 1.45s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+  .detail .reel-windows {
+    animation: reel-spin 1.2s cubic-bezier(0.17, 0.8, 0.25, 1);
+  }
+  .detail .material-info > * {
+    animation: lift 0.5s ease-out 0.12s backwards;
+  }
+  .detail .material-info .weight {
+    animation-delay: 0.22s;
+  }
+  .detail .material-info .storage {
+    animation-delay: 0.32s;
+  }
+  .detail .weight-track i {
+    animation-delay: 0.32s;
+    animation-fill-mode: backwards;
+  }
+  .detail .filament {
+    view-transition-name: selected-reel;
+  }
+}
+::view-transition-group(selected-reel) {
+  animation-duration: 0.68s;
+  animation-timing-function: cubic-bezier(0.22, 0.75, 0.22, 1);
+  z-index: 1;
+}
+::view-transition-image-pair(selected-reel) {
+  animation: launch 0.68s ease-in-out;
+}
+::view-transition-old(root) {
+  animation-duration: 0.25s;
+}
+::view-transition-new(root) {
+  animation-duration: 0.36s;
+}
+
+:root[data-reel-flight="return"]::view-transition-image-pair(selected-reel) {
+  animation-direction: reverse;
+}
+:root[data-reel-flight="return"]::view-transition-group(selected-reel) {
+  animation-timing-function: cubic-bezier(0.36, 0.04, 0.32, 1);
+}

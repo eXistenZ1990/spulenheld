@@ -14,6 +14,10 @@ Die Bilder zeigen die Demo-Instanz mit Simulator. Sie werden mit `e2e/quality.sp
 
 Oben rechts wechselst du die Sprache (DE/EN). Web- und Android-App bleiben auch bei heller Systemeinstellung dunkel. Das Scan-Symbol öffnet die Kamera für QR-Etiketten.
 
+Die **Schnellsuche** oben in der Kopfzeile (oder Strg+K, am Mac ⌘+K) findet Spulen, Filamente, Marken, Lagerorte und Seiten. Du kannst nach Spulennummer, Restgewicht oder Lagerort suchen. Mehrere Begriffe müssen alle passen, die Reihenfolge ist egal. Mit den Pfeiltasten wählst du einen Treffer, Enter öffnet ihn, Escape schließt die Suche.
+
+Das Funkel-Symbol oben rechts schaltet die **Animationen** ein oder aus. Ohne eigene Wahl folgt die Weboberfläche der Systemeinstellung für reduzierte Bewegung. Deine Wahl gilt nur für diesen Browser.
+
 ## Übersicht
 
 ![Übersicht mit Bestand, Warnungen, Einkaufsliste und belegten Plätzen](handbuch/dashboard.png)
@@ -58,13 +62,15 @@ Admins legen unter **Übersicht → Trocknungsfristen je Material** fest, wie vi
 
 ![Drucker mit AMS und Druckaufträgen](handbuch/printers.png)
 
-**Drucker hinzufügen** führt durch die Einrichtung. Voraussetzungen (LAN-Modus, Developer Mode, Zugangscode) erklärt das README im Abschnitt „Bambu Lab und AMS".
+Mit **Drucker hinzufügen** öffnest du den Assistenten über der Druckerübersicht. Wähle Modell und Verbindung, gib die Druckerdaten ein und prüfe zum Schluss die Angaben und Optionen. Mit **Zurück** kannst du Angaben korrigieren. Erst **Speichern** legt den Drucker an. **Abbrechen** oder die Escape-Taste schließt den Assistenten. Voraussetzungen (LAN-Modus, Developer Mode, Zugangscode) erklärt das README im Abschnitt „Bambu Lab und AMS".
 
-Zuerst fragt der Assistent **Welchen Drucker hast du?**. Wähle den Hersteller, dann die Serie und dann dein Modell anhand der Bilder. Alternativ tippst du den Namen ins Suchfeld, zum Beispiel „P1S“ oder „Ender-3“. Ist dein Drucker nicht dabei, gibst du ihn über **Drucker manuell eingeben** von Hand ein. **Anderes Modell wählen** im nächsten Schritt führt zurück zur Auswahl.
+Für Bambu Cloud kannst du im ersten Schritt **Aus Bambu Cloud übernehmen** wählen. Wähle dein gespeichertes Bambu-Konto oder melde dich mit **Bestehendes Bambu-Konto verbinden** an. Klicke auf **Drucker aus dem Konto laden** und wähle das Gerät. Unter **Weiter** prüfst du Name, Modell und Seriennummer. Fehlt das Modell, trage es von Hand ein.
+
+Für die Modellauswahl im Katalog fragt der Assistent **Welchen Drucker hast du?**. Wähle den Hersteller, dann die Serie und dann dein Modell anhand der Bilder. Alternativ tippst du den Namen ins Suchfeld, zum Beispiel „P1S“ oder „Ender-3“. Ist dein Drucker nicht dabei, gibst du ihn über **Drucker manuell eingeben** von Hand ein. Mit **Zurück** gelangst du von der Verbindungswahl wieder zur Modellauswahl. Bei deaktiviertem Katalog beginnt der Assistent mit der Verbindungswahl. Den Modellnamen gibst du dann unter **Druckerdaten** ein.
 
 Prusa-Drucker verbindet Spulenheld über PrusaLink (siehe [Prusa-Drucker](#prusa-drucker-prusalink)). Drucker anderer Hersteller verbindet Spulenheld nicht direkt. Läuft der Drucker mit Klipper oder OctoPrint, wähle **Klipper / OctoPrint** (siehe [Klipper und OctoPrint](#klipper-und-octoprint)). Sonst legt Spulenheld ihn **ohne Verbindung** an: Die Karte zeigt Bild und Modell, aber keinen Status, kein AMS und keinen Verbrauch. Für Bambu-Drucker gibt es diese Verbindungsart ebenfalls, wenn du den Drucker erst später einrichten willst.
 
-Der Assistent fragt zuerst nach der **Verbindungsart** und nennt jeweils Vor- und Nachteile:
+Der Assistent fragt nach der **Verbindungsart** und nennt jeweils Vor- und Nachteile:
 
 - **Lokal (LAN-Only + Developer Mode):** Spulenheld spricht direkt mit dem Drucker. Das ist schnell, funktioniert ohne Internet und bucht den Verbrauch automatisch aus den Druckdateien. Dafür muss der Drucker im LAN-Only-Modus laufen, Bambu Handy und Fernzugriff fallen weg. Nötig sind IP, Seriennummer und Zugangscode.
 - **Bambu Cloud (nur lesen):** Du meldest dich mit deinem Bambu-Konto an (E-Mail und Passwort, danach meist ein Bestätigungscode per E-Mail). Der Drucker bleibt mit Cloud und Bambu Handy verbunden. Mit **Drucker aus dem Konto laden** wählst du ihn aus. Der Status kommt über die Bambu-Server, ein vollständiger Abgleich höchstens alle 5 Minuten. Verbrauch wird nicht automatisch gebucht, sondern unter Druckaufträge zur Prüfung vorgelegt. Spulenheld liest nur und sendet keine Steuerbefehle.
@@ -190,7 +196,7 @@ Unter **Daten & Sicherung → App verbinden** einen Kopplungscode erstellen und 
 
 ## Bedienung ohne Maus
 
-Alle Funktionen sind per Tastatur erreichbar: Tab und Umschalt+Tab wechseln zwischen Elementen, Enter und Leertaste lösen aus. Farben sind immer zusätzlich als Name oder Hex-Wert beschriftet. Automatisierte Tests prüfen die dunkle Oberfläche auf Barrierefreiheit. Die Prüfung beschreibt [QUALITY.md](QUALITY.md).
+Alle Funktionen sind per Tastatur erreichbar: Tab und Umschalt+Tab wechseln zwischen Elementen, Enter und Leertaste lösen aus. Strg+K (⌘+K) öffnet die Schnellsuche. Farben sind immer zusätzlich als Name oder Hex-Wert beschriftet. Automatisierte Tests prüfen die dunkle Oberfläche auf Barrierefreiheit. Die Prüfung beschreibt [QUALITY.md](QUALITY.md).
 
 ## Bilder aktualisieren
 

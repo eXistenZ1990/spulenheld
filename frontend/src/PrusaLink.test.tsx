@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { beforeAll, afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -117,6 +117,20 @@ function bodyOf(calls: Call[], part: string) {
   return call ? JSON.parse(String(call.init?.body)) : undefined;
 }
 
+// jsdom does not implement the modal dialog methods.
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+});
+
+function nextStep() {
+  fireEvent.click(screen.getByRole("button", { name: "Weiter" }));
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -150,6 +164,7 @@ it("adds a Prusa printer over PrusaLink with user and password", async () => {
     expect.stringMatching(/^Ohne Verbindung/),
   ]);
   expect(radios[0].checked).toBe(true);
+  nextStep();
   expect(screen.queryByLabelText("Seriennummer")).toBeNull();
   expect(screen.getByLabelText("Benutzer")).toHaveProperty("value", "maker");
   expect(screen.getByText(/unverschlüsseltes HTTP/)).toBeTruthy();
@@ -168,6 +183,7 @@ it("adds a Prusa printer over PrusaLink with user and password", async () => {
     code: "secret",
     printer_id: null,
   });
+  nextStep();
   fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
   await vi.waitFor(() => expect(bodyOf(calls, "/printers")).toBeTruthy());
   expect(bodyOf(calls, "/printers")).toMatchObject({

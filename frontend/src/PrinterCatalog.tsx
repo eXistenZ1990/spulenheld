@@ -108,6 +108,25 @@ export function byCode(
   return id ? models.find((m) => m.model_id === id) : undefined;
 }
 
+/** Cloud devices may supply a profile code, a product name or a short name. */
+export function cloudModel(models: PrinterModel[], value: string) {
+  const name = value.trim();
+  if (!name) return undefined;
+  const bambu = models.filter((model) => model.protocol === "bambu");
+  const code = byCode(bambu, name);
+  if (code) return code;
+  const normalize = (text: string) =>
+    text
+      .toLowerCase()
+      .replace(/^bambu lab\s+/, "")
+      .replace(/[\s-]/g, "");
+  const wanted = normalize(name);
+  const hits = bambu.filter(
+    (m) => normalize(m.full_name) === wanted || normalize(m.name) === wanted,
+  );
+  return hits.length === 1 ? hits[0] : undefined;
+}
+
 /** Picture URL bound to one model, so a reused id never shows a cached one. */
 export function pictureUrl(id: number, ref: string): string {
   return `/api/v1/printer-catalog/${id}/image?ref=${encodeURIComponent(ref)}`;

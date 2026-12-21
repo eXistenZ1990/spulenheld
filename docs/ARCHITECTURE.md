@@ -133,6 +133,21 @@ Inventory.kt filters the Room snapshot by material and search text before creati
 Android reads the optional catalog_id and catalog_model from GET /api/v1/printers, including in Room snapshots. The reference and numeric ID together select GET /api/v1/printer-catalog/{id}/image?ref=... on the profile server. The app uses the existing bearer-authenticated client and does not contact the upstream library. PrinterPictures bounds PNG reads to 2 MiB, rejects images above 2048 × 2048 pixels and samples to at most 512 pixels per side off the main thread. After a failed or invalid image it waits 60 seconds before asking the server again. A load that finishes after its profile was forgotten is discarded. An 8 MiB in-memory cache separates profiles and model references and is cleared for forgotten profiles. Image failure does not interrupt synchronization or AMS actions.
 
 Both clients render the original catalog PNG over the card surface. The shared web ModelPicture styles and Android Banner control the background independently of the server image cache.
+## Web quick search and motion
+
+The authenticated shell opens Finder from the header or Ctrl/Cmd+K. It searches translated routes and the loaded inventory locally, including spool numbers, remaining weights and location paths. All query terms must match in any order. The first 40 matches link to existing routes. No search terms are persisted. The dialog unmounts on session expiry.
+
+Motion styles in motion.css follow the system preference by default. The header toggle stores a browser-local override when it differs from the system. The SVG spool rotates its window cutouts and visible filament together inside the projected front face.
+
+Page motion follows pathname changes in the authenticated shell. Native view transitions pair the clicked inventory SVG with its detail SVG. BrowserRouter commits synchronously inside the transition callback so the browser can capture both views. The reel, dial, weight and storage animations use CSS and work on direct visits too.
+
+Spool and product routes keep the same Page component across list and detail navigation. It retains filters, layout and the inventory scroll position in memory. On return, useReelReturn keeps the detail visible for the first capture and mounts the filtered inventory for the second capture. The matching record link supplies the destination SVG.
+
+## Printer setup dialog
+
+The printer overview stays mounted while an administrator adds a printer. Wizard owns the draft and shares protocol-specific controls with the inline editor. PrinterDialog owns the native modal, keyboard focus, progress display and step navigation. With the catalog disabled it starts at connection selection. Details use native input validation before review. Only the final save submits the printer. Discovery, cloud sign-in and the optional PrusaLink probe remain explicit actions.
+
+The Bambu Cloud shortcut starts account and device selection before any model selection. Cloud device imports reuse the account device endpoint. A profile code or an unambiguous Bambu model name resolves to a catalog reference, for discovery and cloud devices alike. Unmatched names stay editable. A model picked or typed before the device is kept. Changing accounts clears the device selection.
 
 ## Printer maintenance
 

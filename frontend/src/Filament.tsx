@@ -125,25 +125,27 @@ export function Filament({ colors, level = 1 }: FilamentProps) {
             strokeWidth="1.5"
           />
           <circle r="63" stroke="#111215" fill="none" strokeWidth="2" />
-          <circle
-            r="51"
-            stroke="#111215"
-            fill="none"
-            strokeWidth="13"
-            strokeDasharray="49 31.11"
-          />
-          {seen > 0.25 && (
+          <g className="reel-windows">
             <circle
-              data-part="window-filament"
-              r={round(WINDOW_INNER + seen / 2)}
-              stroke={shades[0]}
+              r="51"
+              stroke="#111215"
               fill="none"
-              strokeWidth={round(seen)}
-              pathLength={WINDOW_CIRCUMFERENCE}
-              strokeDasharray="46 34.11"
-              strokeDashoffset="-1"
+              strokeWidth="13"
+              strokeDasharray="49 31.11"
             />
-          )}
+            {seen > 0.25 && (
+              <circle
+                data-part="window-filament"
+                r={round(WINDOW_INNER + seen / 2)}
+                stroke={shades[0]}
+                fill="none"
+                strokeWidth={round(seen)}
+                pathLength={WINDOW_CIRCUMFERENCE}
+                strokeDasharray="46 34.11"
+                strokeDashoffset="-1"
+              />
+            )}
+          </g>
           <circle r="32" fill="#242529" stroke="#55565a" strokeWidth="2" />
           <circle r="21" fill="#090a0d" stroke="#616267" strokeWidth="2" />
           <path d="M-9 -18Q15 0 -9 18A20 20 0 0 0 -9 -18" fill="#3c3d41" />
