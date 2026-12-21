@@ -17,6 +17,7 @@ from sqlalchemy import select
 from . import drying, reports
 from . import models as m
 from .auth import DB, Viewer
+from .maintenance import maintenance
 from .printers import admin
 from .schemas import Input
 
@@ -115,6 +116,7 @@ def summarize(db):
         "value": round(value, 2),
         "unpriced": unpriced,
         "materials": materials,
+        "maintenance": maintenance(db),
         "low": low,
         "dry": dry,
         "exposure": exposure,

@@ -157,6 +157,53 @@ const labels: Record<string, string> = {
   list: "Liste|List",
   loading: "Lädt …|Loading …",
   printers: "Drucker|Printers",
+  maintenanceDue: "Wartung fällig|Maintenance due",
+  service_checklist: "Wartungscheckliste|Maintenance checklist",
+  checklistHelp:
+    "Eine Aufgabe pro Zeile. Leer lassen, wenn keine Checkliste benötigt wird.|One task per line. Leave blank if no checklist is needed.",
+  checklistExample:
+    "Führungen reinigen\nRiemenspannung prüfen|Clean rails\nCheck belt tension",
+  checklistLimit:
+    "Maximal 100 unterschiedliche Aufgaben mit jeweils bis zu 150 Zeichen.|Enter up to 100 distinct tasks of up to 150 characters each.",
+  checklistDone: "erledigt|completed",
+  checklistPartial:
+    "Auch bei offenen Punkten setzt das Speichern beide Wartungszähler zurück.|Saving resets both maintenance counters even if tasks remain open.",
+  conflict_service_checklist:
+    "Die Checkliste hat sich geändert. Öffne das Formular erneut und prüfe die Aufgaben.|The checklist changed. Reopen the form and review the tasks.",
+  serviceHistory: "Wartungshistorie|Maintenance history",
+  serviceAdd: "Wartung nachtragen|Add past maintenance",
+  serviceEmpty: "Noch keine Wartung erfasst.|No maintenance recorded yet.",
+  serviceDate: "Wartungsdatum|Service date",
+  serviceMeter:
+    "Druckstunden bei Wartung (gesamt)|Total print hours at service",
+  serviceUnknown: "Stundenstand unbekannt|Hour reading unknown",
+  serviceDelete:
+    "Wartung löschen und Erinnerung neu berechnen?|Delete this entry and recalculate the reminder?",
+  conflict_service_date:
+    "Das Datum muss zwischen Kaufdatum und heute liegen.|Choose a date between purchase and today.",
+  conflict_service_hours:
+    "Der Stundenstand übersteigt den aktuellen Gesamtstand. Bitte prüfe die Druckereinstellungen.|Reading exceeds the current total. Check the printer settings.",
+  serviceSettings: "Druckerwartung|Printer maintenance",
+  service_days: "Wartungsintervall (Tage)|Maintenance interval (days)",
+  service_hours:
+    "Wartungsintervall (Druckstunden)|Maintenance interval (print hours)",
+  meterHours: "Bisherige Druckstunden (gesamt)|Current print hours (total)",
+  meterHelp:
+    "Nur zum Korrigieren eintragen. Der Gesamtstand enthält bereits erfasste Drucke. Ab dem Speichern zählt Spulenheld weiter.|Enter a reading only to correct the total. Include previously recorded prints. Tracking resumes from this reading when saved.",
+  totalHours: "Gesamt|Total",
+  sincePurchase: "Seit Kauf|Since purchase",
+  maintenanceStart: "Seit Erfassung|Since tracking began",
+  maintenanceLast: "Seit letzter Wartung|Since last maintenance",
+  maintenanceDays: "Tage|days",
+  maintenanceHours: "Druckstunden|print hours",
+  maintenanceDone: "Wartung erledigt|Maintenance completed",
+  serviceEdit: "Wartung bearbeiten|Edit maintenance",
+  serviceSave: "Wartung speichern|Save maintenance",
+  serviceOptionalNotes: "Notizen (optional)|Notes (optional)",
+  conflict_service_reading:
+    "Bitte gib für das geänderte Datum auch den damaligen Stundenstand an.|Enter the meter reading for the revised date.",
+  maintenanceConfirm:
+    "Wartung jetzt eintragen und beide Zähler zurücksetzen?|Record maintenance now and reset both counters?",
   addPrinter: "Drucker hinzufügen|Add printer",
   model: "Modell|Model",
   serial: "Seriennummer|Serial number",

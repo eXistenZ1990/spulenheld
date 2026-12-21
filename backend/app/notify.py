@@ -39,6 +39,7 @@ TEXT = {
         "test": "Spulenheld: Testnachricht",
         "testBody": "Dieser Kanal ist eingerichtet.",
         "low": "{} ist fast leer ({:g} g).",
+        "maintenance": "{}: Wartung fällig ({} Tage, {} Druckstunden).",
         "dry": "{} sollte getrocknet werden.",
         "shop": "{} nachkaufen: {} Spule(n) fehlen.",
         "humid": "{} · {}: Feuchtestufe {:g}.",
@@ -51,6 +52,7 @@ TEXT = {
         "test": "Spulenheld: test message",
         "testBody": "This channel is set up.",
         "low": "{} is almost empty ({:g} g).",
+        "maintenance": "{}: maintenance due ({} days, {} print hours).",
         "dry": "{} should be dried.",
         "shop": "Restock {}: {} spool(s) missing.",
         "humid": "{} · {}: humidity level {:g}.",
@@ -117,6 +119,11 @@ def alerts(db) -> dict[str, str]:
         return f"S-{sid:04} {describe(products[spool.product_id])}"
 
     out = {}
+    for printer in data["maintenance"]:
+        if printer["due"]:
+            out[f"maintenance:{printer['id']}"] = w["maintenance"].format(
+                printer["name"], printer["days"], printer["hours"]
+            )
     for sid in data["low"]:
         out[f"low:{sid}"] = w["low"].format(label(sid), spools[sid].remaining)
     for sid in data["dry"]:

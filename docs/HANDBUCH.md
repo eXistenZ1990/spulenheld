@@ -205,3 +205,37 @@ npx playwright test quality.spec.ts
 cd ..
 docker compose -p spulenheld-quality --profile demo down -v
 ```
+
+## Druckerwartung
+
+Unter „Drucker“ → „Bearbeiten“ oder beim Anlegen kannst du im Bereich „Druckerwartung“ das Kaufdatum, den aktuellen Gesamtstand und die Intervalle in Tagen und Druckstunden festlegen. Beide Intervalle müssen größer als null sein. Der zuerst erreichte Grenzwert löst die Meldung aus.
+
+Trage den gesamten Zählerstand des Druckers ein, einschließlich der bereits in Spulenheld erfassten Stunden. Bei 800 Stunden am Gerät und 100 Stunden in Spulenheld gibst du 800 ein. Ab dem Speichern zählt Spulenheld weiter. Ein leeres Feld lässt den Stand unverändert.
+
+Standardmäßig nach 180 Tagen oder 500 erfassten Druckstunden erscheint „Wartung fällig“ im Dashboard und unter „Drucker“. Eingerichtete Benachrichtigungskanäle melden die Fälligkeit ebenfalls. Die Werte sind Richtwerte. Beachte die Wartungsvorgaben deines Modells.
+
+Bis zur ersten bestätigten Wartung zählt das Kaufdatum. Ohne Kaufdatum läuft die Zeit ab der Erfassung in Spulenheld oder dem ersten gespeicherten Druck, falls dieser früher war. Bei vorhandenen Geräten ohne Druckhistorie beginnt sie mit dem Update. Auch fehlgeschlagene Drucke zählen, sobald ihre Endzeit feststeht.
+
+Nach der Wartung unter „Drucker“ beim passenden Gerät „Wartung erledigt“ wählen. Du kannst direkt Notizen zu den Arbeiten eingeben. Erst „Wartung speichern“ bestätigt die Wartung. Das setzt die beiden Wartungszähler zurück. Gesamtstunden, Kaufdatum und Druckverlauf bleiben erhalten. Dafür brauchst du Schreibrechte.
+
+### Wartungshistorie und Nachträge
+
+Öffne unter „Drucker“ am gewünschten Gerät die „Wartungshistorie“. Die neueste Wartung steht oben. „Wartung erledigt“ legt automatisch einen Eintrag mit dem heutigen Datum und dem aktuellen Gesamtstand an.
+
+1. Wähle „Wartung nachtragen“ und gib das Datum der Wartung ein.
+2. Trage die gesamten Druckstunden zum Zeitpunkt der Wartung ein. Falls der aktuelle Gesamtstand in Spulenheld zu niedrig ist, korrigiere ihn zuerst unter „Bearbeiten“.
+3. Ergänze bei Bedarf Notizen zu den Arbeiten oder Ersatzteilen und wähle „Speichern“.
+
+Nur die jüngste Wartung bestimmt die Erinnerung. Bei mehreren Einträgen am gleichen Tag zählt der höchste Stundenstand. Bei einem Nachtrag mit 720 Stunden und einem aktuellen Stand von 800 Stunden sind seit der Wartung 80 Druckstunden vergangen. Ältere Nachträge ändern den laufenden Wartungszyklus nicht.
+
+Mit Schreibrechten kannst du über „Wartung bearbeiten“ Datum, Gesamtstunden und Notizen korrigieren. „Speichern“ aktualisiert denselben Eintrag. Änderungen an Datum oder Stundenstand berechnen die Erinnerung neu. Eine reine Notizänderung lässt die Zähler unverändert. Mit „Abbrechen“ verwirfst du die Eingabe. Einträge kannst du auch nach Bestätigung löschen.
+
+Wenn du das Datum einer Wartung mit unbekanntem Stundenstand änderst, trage den damaligen Gesamtstand mit ein. Aus älteren Versionen wird die zuletzt bestätigte Wartung übernommen. Der damalige Stundenstand war nicht gespeichert und wird als unbekannt angezeigt.
+
+### Wartungscheckliste pro Drucker
+
+Öffne „Drucker“ → „Bearbeiten“ → „Druckerwartung“. Im Feld „Wartungscheckliste“ steht jede Aufgabe in einer eigenen Zeile. Du kannst bis zu 100 unterschiedliche Aufgaben mit jeweils bis zu 150 Zeichen eintragen. Leere Zeilen werden übersprungen. Speichere die Druckereinstellungen. Zum Entfernen der Checkliste leere das Feld und speichere erneut.
+
+Bei „Wartung erledigt“ und „Wartung nachtragen“ kannst du die durchgeführten Arbeiten abhaken. Jede neue Wartung beginnt mit leeren Kästchen. Die Anzeige „2/3 erledigt“ bedeutet, dass zwei von drei Aufgaben abgehakt sind. Auch wenn einzelne Punkte offen bleiben, setzt „Wartung speichern“ die Wartungszähler zurück.
+
+In der Wartungshistorie erscheinen die erledigten Aufgaben. Unter „Wartung bearbeiten“ kannst du die Häkchen in der damaligen Liste korrigieren. Änderungen der Druckereinstellungen gelten nur für neue Einträge. Frühere Wartungen ohne Checkliste bleiben unverändert.

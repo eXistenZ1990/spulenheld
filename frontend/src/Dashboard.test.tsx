@@ -16,6 +16,7 @@ const overview = {
   value: 0,
   unpriced: 0,
   materials: { PLA: 1 },
+  maintenance: [{ id: 1, name: "P1S", due: true, days: 90, hours: 501 }],
   low: [],
   dry: [],
   shopping: [],
@@ -83,6 +84,7 @@ it("lists prints without enough filament and edits the reserve", async () => {
     screen.getByText("S-0003 · Basic · PLA: 85 g da, 132 g gebraucht"),
   ).toBeTruthy();
   expect(screen.getByText("X1 · Benchy · Bitte prüfen")).toBeTruthy();
+  expect(screen.getByText("P1S · Wartung fällig")).toBeTruthy();
   const pct = screen.getByLabelText(
     "Reserve beim Druckstart (%)",
   ) as HTMLInputElement;

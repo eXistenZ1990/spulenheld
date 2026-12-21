@@ -209,6 +209,15 @@ class CloudAccount(Entity):
 
 class Printer(Entity):
     __tablename__ = "printers"
+    registered_at: M[datetime] = col(default=utcnow)
+    # Legacy confirmation kept for backups predating the service log.
+    serviced_at: M[datetime | None]
+    purchased: M[date | None]
+    meter_hours: M[float | None]
+    meter_at: M[datetime | None]
+    service_checklist: M[list[str]] = col(JSON, default=list, server_default="[]")
+    service_days: M[int] = col(default=180, server_default="180")
+    service_hours: M[int] = col(default=500, server_default="500")
     name: M[str]
     model: M[str]
     # Printers without a connection get a hidden placeholder ("none-..."):
@@ -241,6 +250,18 @@ class Printer(Entity):
 
     def set_code(self, code: str) -> None:
         self.encrypted_code = self.cipher().encrypt(code.encode())
+
+
+class PrinterService(Entity):
+    __tablename__ = "printer_services"
+    __table_args__ = ({"sqlite_autoincrement": True},)
+    printer_id: M[int] = col(ForeignKey("printers.id", ondelete="CASCADE"), index=True)
+    performed: M[date]
+    hours: M[float | None]
+    notes: M[str]
+    # Only confirmations made at the time of service have an exact UTC timestamp.
+    confirmed_at: M[datetime | None]
+    checklist: M[list[dict]] = col(JSON, default=list, server_default="[]")
 
 
 class Ams(Entity):

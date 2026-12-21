@@ -14,6 +14,7 @@ import {
 import { t, api, lookup, place, title, type Inventory, type Row } from "./data";
 import { Button } from "./ui/button";
 import { Filament, Gauge } from "./Filament";
+import { CompleteService, ServiceHistory } from "./ServiceHistory";
 import { Jobs } from "./Jobs";
 import {
   ModelPicture,
@@ -55,6 +56,18 @@ type Unit = {
   humidity: number | null;
   temp: number | null;
 };
+export type Maintenance = {
+  id: number;
+  name: string;
+  days: number;
+  hours: number;
+  total_hours: number;
+  day_limit: number;
+  hour_limit: number;
+  serviced: boolean;
+  due: boolean;
+};
+
 type Device = {
   id: number;
   name: string;
@@ -66,6 +79,10 @@ type Device = {
   host: string;
   extruders: number;
   watts: number | null;
+  purchased: string | null;
+  service_checklist: string[];
+  service_days: number;
+  service_hours: number;
   verify: boolean;
   use_remain: boolean;
   files: boolean;
@@ -89,6 +106,7 @@ type State = {
   stock?: number;
 };
 const STOCK_KEYS = [
+  "service-history",
   "inventory",
   "overview",
   "events",
@@ -168,13 +186,31 @@ export function Position({ id }: { id: number }) {
 }
 function Wizard({
   printer,
+  totalHours,
   discovery,
   close,
 }: {
   printer?: Device;
+  totalHours?: number;
   discovery: boolean;
   close: () => void;
 }) {
+  const [checklist, setChecklist] = useState(
+    printer?.service_checklist?.join("\n") ?? "",
+  );
+  const tasks = checklist
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const invalidTasks =
+    tasks.length > 100 ||
+    tasks.some((task) => Array.from(task).length > 150) ||
+    new Set(tasks).size !== tasks.length;
+  const [reading, setReading] = useState("");
+  const [intervals, setIntervals] = useState({
+    service_days: String(printer?.service_days ?? 180),
+    service_hours: String(printer?.service_hours ?? 500),
+  });
   const [form, set] = useState({
     ...{
       name: "",
@@ -183,6 +219,7 @@ function Wizard({
       host: "",
       extruders: 1,
       watts: null as number | null,
+      purchased: null as string | null,
       verify: true,
       use_remain: false,
       files: true,
@@ -297,6 +334,11 @@ function Wizard({
           serial,
           host,
           extruders: Number(extruders),
+          purchased: form.purchased || null,
+          ...(reading !== "" && { meter_hours: Number(reading) }),
+          service_checklist: tasks,
+          service_days: Number(intervals.service_days),
+          service_hours: Number(intervals.service_hours),
           watts: watts === null || String(watts) === "" ? null : Number(watts),
           code,
           verify,
@@ -554,6 +596,69 @@ function Wizard({
           }
         />
       </label>
+      <fieldset className="grid gap-3 min-w-0">
+        <legend>{t("serviceSettings")}</legend>
+        <div className="pair">
+          <label>
+            {t("purchased")}
+            <input
+              type="date"
+              max={new Date().toLocaleDateString("sv-SE")}
+              value={form.purchased ?? ""}
+              onChange={(e) =>
+                set({ ...form, purchased: e.target.value || null })
+              }
+            />
+          </label>
+          <label>
+            {t("meterHours")}
+            <input
+              type="number"
+              min={0}
+              max={1000000}
+              step="0.01"
+              value={reading}
+              placeholder={String(totalHours ?? 0)}
+              aria-describedby="meter-help"
+              onChange={(e) => setReading(e.target.value)}
+            />
+          </label>
+        </div>
+        <small id="meter-help">{t("meterHelp")}</small>
+        <div className="pair">
+          {(["service_days", "service_hours"] as const).map((key) => (
+            <label key={key}>
+              {t(key)}
+              <input
+                type="number"
+                required
+                min={1}
+                max={key === "service_days" ? 36500 : 1000000}
+                value={intervals[key]}
+                onChange={(e) =>
+                  setIntervals({ ...intervals, [key]: e.target.value })
+                }
+              />
+            </label>
+          ))}
+        </div>
+        <label>
+          {t("service_checklist")}
+          <textarea
+            rows={4}
+            value={checklist}
+            placeholder={t("checklistExample")}
+            aria-describedby="checklist-help"
+            aria-invalid={invalidTasks}
+            ref={(field) =>
+              field?.setCustomValidity(invalidTasks ? t("checklistLimit") : "")
+            }
+            onChange={(event) => setChecklist(event.target.value)}
+          />
+        </label>
+        <small id="checklist-help">{t("checklistHelp")}</small>
+        {invalidTasks && <p role="alert">{t("checklistLimit")}</p>}
+      </fieldset>
       {printer && form.connection === "local" && <p>{t("changeCode")}</p>}
       {cloud && <p>{t("cloudNoFiles")}</p>}
       {(["use_remain", "files", "verify", "reset"] as const).map(
@@ -727,11 +832,17 @@ function Picker({
 export function Printers({ data, role }: { data: Inventory; role: string }) {
   const client = useQueryClient();
   const live = useQuery(query);
+  const overview = useQuery<{ maintenance: Maintenance[] }>({
+    queryKey: ["overview"],
+    queryFn: () => api("overview"),
+    refetchInterval: 60000,
+  });
   const [editing, edit] = useState<Device | "new" | null>(null);
   const [selected, pick] = useState<number>();
   const refresh = () => {
     edit(null);
     pick(undefined);
+    client.invalidateQueries({ queryKey: ["service-history"] });
     client.invalidateQueries({ queryKey: ["devices"] });
     client.invalidateQueries({ queryKey: ["inventory"] });
     client.invalidateQueries({ queryKey: ["overview"] });
@@ -750,6 +861,11 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
     return (
       <Wizard
         printer={editing === "new" ? undefined : editing}
+        totalHours={
+          overview.data?.maintenance?.find(
+            (item) => item.id === (editing === "new" ? undefined : editing.id),
+          )?.total_hours
+        }
         close={refresh}
         discovery={discovery}
       />
@@ -863,6 +979,46 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
               </>
             )}
           </div>
+          {overview.data?.maintenance
+            ?.filter((item) => item.id === p.id)
+            .map((item) => (
+              <div key={item.id} className="flex flex-wrap items-center gap-3">
+                {item.due && (
+                  <strong role="alert">{t("maintenanceDue")}</strong>
+                )}
+                <span>
+                  {t(
+                    item.serviced
+                      ? "maintenanceLast"
+                      : p.purchased
+                        ? "sincePurchase"
+                        : "maintenanceStart",
+                  )}{" "}
+                  · {item.days}/{item.day_limit} {t("maintenanceDays")} ·{" "}
+                  {item.hours}/{item.hour_limit} {t("maintenanceHours")}
+                </span>
+                {item.total_hours != null && (
+                  <small>
+                    {t("totalHours")} ·{" "}
+                    {item.total_hours.toLocaleString(localStorage.lang || "de")}{" "}
+                    h
+                  </small>
+                )}
+                {write && (
+                  <CompleteService
+                    printer={p.id}
+                    name={p.name}
+                    tasks={p.service_checklist}
+                  />
+                )}
+              </div>
+            ))}
+          <ServiceHistory
+            tasks={p.service_checklist}
+            printer={p.id}
+            purchased={p.purchased}
+            write={write}
+          />
           {cloudProblem(p.cloud) && <p role="alert">{cloudProblem(p.cloud)}</p>}
           {p.connection === "prusalink" && p.live && (
             <PrusaStatus live={p.live} />

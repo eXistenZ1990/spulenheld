@@ -456,3 +456,101 @@ it("shows the address of an external printer instead of AMS and jobs", async () 
   expect(screen.queryByText("Noch keine AMS-Daten")).toBeNull();
   expect(calls.some((c) => c.url.includes("jobs"))).toBe(false);
 });
+
+it("resets both maintenance counters after confirmation", async () => {
+  let serviced = false;
+  const path = "printers/" + linked.id + "/maintenance";
+  const calls = stub((url) => {
+    if (url.endsWith(path)) {
+      serviced = true;
+      return { id: linked.id };
+    }
+    if (url.endsWith("overview"))
+      return {
+        maintenance: [
+          {
+            id: linked.id,
+            days: serviced ? 0 : 80,
+            hours: serviced ? 0 : 500,
+            day_limit: 180,
+            hour_limit: 500,
+            due: !serviced,
+            serviced,
+          },
+        ],
+      };
+    return {
+      ...empty,
+      printers: [
+        { ...linked, service_checklist: ["Riemen prüfen", "Düse reinigen"] },
+      ],
+    };
+  });
+  show(<Printers data={inventory} role="admin" />);
+  expect(await screen.findByText("Wartung fällig")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Wartung erledigt" }));
+  fireEvent.change(screen.getByLabelText("Notizen (optional)"), {
+    target: { value: "Abbruch" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Abbrechen" }));
+  expect(serviced).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Wartung erledigt" }));
+  fireEvent.change(screen.getByLabelText("Notizen (optional)"), {
+    target: { value: "Düse gereinigt" },
+  });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Düse reinigen" }));
+  expect(screen.getByText("1/2 erledigt")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Wartung speichern" }));
+  expect(
+    await screen.findByText(
+      /Seit letzter Wartung · 0\/180 Tage · 0\/500 Druckstunden/,
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText("Wartung fällig")).toBeNull();
+  expect(
+    JSON.parse(
+      String(calls.find((call) => call.url.endsWith(path))?.init?.body),
+    ),
+  ).toEqual({ notes: "Düse gereinigt", completed: ["Düse reinigen"] });
+  expect(calls.find((call) => call.url.endsWith(path))?.init?.method).toBe(
+    "POST",
+  );
+});
+
+it("saves purchase date, current meter and custom service limits", async () => {
+  const calls = stub((url) =>
+    url.endsWith("printer-catalog")
+      ? catalog
+      : {
+          ...empty,
+          printers: [{ ...linked, service_days: 60, service_hours: 250 }],
+        },
+  );
+  show(<Printers data={inventory} role="admin" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Bearbeiten" }));
+  const days = screen.getByLabelText(
+    "Wartungsintervall (Tage)",
+  ) as HTMLInputElement;
+  expect(days.value).toBe("60");
+  fireEvent.change(days, { target: { value: "120" } });
+  fireEvent.change(screen.getByLabelText("Wartungsintervall (Druckstunden)"), {
+    target: { value: "400" },
+  });
+  fireEvent.change(screen.getByLabelText("Kaufdatum"), {
+    target: { value: "2023-02-01" },
+  });
+  fireEvent.change(screen.getByLabelText("Bisherige Druckstunden (gesamt)"), {
+    target: { value: "710.5" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
+  await vi.waitFor(() =>
+    expect(calls.some((c) => c.init?.method === "PUT")).toBe(true),
+  );
+  const put = calls.find((c) => c.init?.method === "PUT");
+  expect(JSON.parse(String(put?.init?.body))).toMatchObject({
+    purchased: "2023-02-01",
+    service_days: 120,
+    service_hours: 400,
+    meter_hours: 710.5,
+  });
+});

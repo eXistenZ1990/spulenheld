@@ -13,7 +13,7 @@ import {
   ArrowUpRight,
 } from "lucide-react";
 import { api, date, t, lookup, title, type Inventory } from "./data";
-import { query, unitName } from "./Printers";
+import { query, unitName, type Maintenance } from "./Printers";
 import { Button } from "./ui/button";
 import { needText, type CheckItem } from "./FilamentCheck";
 import { DryingLimits, exposureText } from "./Drying";
@@ -41,6 +41,7 @@ type ShortJob = {
   items: CheckItem[];
 };
 type Overview = {
+  maintenance: Maintenance[];
   count: number;
   grams: number;
   value: number;
@@ -231,7 +232,9 @@ export function Dashboard({
   const materials = Object.entries(o.materials).sort((a, b) => b[1] - a[1]);
   const short = o.short ?? [];
   const review = o.review ?? [];
+  const due = o.maintenance?.filter((item) => item.due) ?? [];
   const alerts =
+    due.length +
     o.low.length +
     o.dry.length +
     wet.length +
@@ -335,6 +338,17 @@ export function Dashboard({
               {t("noAlerts")}
             </p>
           )}
+          {due.map((item) => (
+            <Link className="line" to="/printers" key={"service" + item.id}>
+              <span>
+                {item.name} · {t("maintenanceDue")}
+              </span>
+              <b>
+                {item.days} {t("maintenanceDays")} · {item.hours}{" "}
+                {t("maintenanceHours")}
+              </b>
+            </Link>
+          ))}
           {short.map((job) => (
             <Link className="line" to="/printers" key={"short" + job.id}>
               <span>

@@ -21,6 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from . import drying, reports
+from . import models as m
 from .auth import DB, Viewer
 from .db import Base, engine
 from .printers import UNCONNECTED, admin
@@ -69,12 +70,14 @@ MIRRORED = (
 # Tables older backups may lack, by backup version. The newest version lists
 # every table, so any missing table means a truncated or edited file;
 # restoring it would empty that table.
+SERVICES = frozenset({"printer_services"})
 DRYING = frozenset({"dryings", "drying_limits"})
 LATER = {
-    1: frozenset({"channels", "cloud_accounts", "jobs", "notices"}) | DRYING,
-    2: DRYING,
+    1: frozenset({"channels", "cloud_accounts", "jobs", "notices"}) | DRYING | SERVICES,
+    2: DRYING | SERVICES,
+    3: SERVICES,
 }
-VERSION = 3
+VERSION = 4
 # Not backed up: logins, and the sampling clock, which restarts after a restore.
 SKIPPED = ("credentials", "drying_clock", "id_floors")
 
@@ -264,7 +267,22 @@ def restore_data(db, raw):
                                 .where(t.c.id == identifier)
                                 .values(parent_id=parent)
                             )
-                if obj["version"] < VERSION:
+                if "printer_services" not in obj["tables"]:
+                    for printer in db.scalars(
+                        select(m.Printer).where(m.Printer.serviced_at.is_not(None))
+                    ):
+                        stamp = printer.serviced_at
+                        db.add(
+                            m.PrinterService(
+                                id=printer.id,
+                                printer_id=printer.id,
+                                performed=stamp.replace(tzinfo=UTC).astimezone().date(),
+                                confirmed_at=stamp,
+                                notes="",
+                            )
+                        )
+                    db.flush()
+                if obj["version"] < 3:
                     # Backups before the drying log: fill in what the
                     # migration fills in.
                     drying.backfill(db)

@@ -4,12 +4,13 @@ import os
 import threading
 import time
 import uuid
-from typing import Literal
+from datetime import date
+from typing import Annotated, Literal
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
-from pydantic import Field
+from pydantic import AfterValidator, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -20,6 +21,7 @@ from . import reports as r
 from . import schemas as s
 from .auth import DB, Editor, Viewer, credential
 from .db import engine
+from .maintenance import maintenance, ordered_services
 from .transport import discover
 
 router = APIRouter(tags=["Printers"])
@@ -45,6 +47,17 @@ def fresh_revision() -> int:
     return time.time_ns() % REVISION_SPAN
 
 
+def unique_tasks(tasks: list[str]) -> list[str]:
+    if len(set(tasks)) != len(tasks) or any(
+        "\n" in task or "\r" in task for task in tasks
+    ):
+        raise ValueError("Expected distinct single-line tasks")
+    return tasks
+
+
+Tasks = Annotated[list[s.Name], Field(max_length=100), AfterValidator(unique_tasks)]
+
+
 class Settings(s.Input):
     name: s.Name
     model: s.Name
@@ -58,6 +71,11 @@ class Settings(s.Input):
     code: str = Field(default="", max_length=128)
     extruders: int = Field(default=1, ge=1, le=8)
     watts: int | None = Field(default=None, ge=0, le=5000)
+    purchased: s.PastDate | None = None
+    meter_hours: float | None = Field(default=None, ge=0, le=1000000)
+    service_checklist: Tasks = Field(default_factory=list)
+    service_days: int = Field(default=180, ge=1, le=36500)
+    service_hours: int = Field(default=500, ge=1, le=1000000)
     verify: bool = True
     use_remain: bool = False
     files: bool = True
@@ -164,6 +182,10 @@ def snapshot(db, admin=False):
                 **catalog_model(db, p),
                 "extruders": p.extruders,
                 "watts": p.watts,
+                "purchased": p.purchased.isoformat() if p.purchased else None,
+                "service_checklist": p.service_checklist,
+                "service_days": p.service_days,
+                "service_hours": p.service_hours,
                 "status": p.status,
                 "connection": p.connection,
                 "account_id": p.account_id,
@@ -244,7 +266,18 @@ def configure(body, db, user, pid):
             p.certificate = None
         if body.connection != "prusalink":
             body.login = ""
-        for key, value in body.model_dump(exclude={"code", "reset"}).items():
+        # An omitted reading preserves the meter timestamp across unrelated edits.
+        optional = {
+            "service_checklist",
+            "purchased",
+            "meter_hours",
+            "service_days",
+            "service_hours",
+        }
+        omitted = optional - body.model_fields_set
+        if "meter_hours" in body.model_fields_set:
+            p.meter_at = m.utcnow() if body.meter_hours is not None else None
+        for key, value in body.model_dump(exclude={"code", "reset"} | omitted).items():
             setattr(p, key, value)
         p.login = body.login or None
         try:
@@ -435,6 +468,119 @@ def new_address(pid: int, db: DB, user: Viewer):
         db.commit()
         r.changed()
         return {"external_code": p.external_code}
+
+
+def snapshot_tasks(tasks: list[str], completed: list[str]) -> list[dict]:
+    checked = set(completed)
+    if not checked.issubset(tasks):
+        raise HTTPException(409, "conflict_service_checklist")
+    return [{"task": task, "done": task in checked} for task in tasks]
+
+
+class ServiceInput(s.Input):
+    completed: Tasks = Field(default_factory=list)
+    performed: date | None = None
+    hours: float | None = Field(default=None, ge=0, le=10000000)
+    notes: str = Field(default="", max_length=5000)
+
+
+def validate_service(data: ServiceInput, printer: m.Printer, total: float) -> None:
+    if data.performed and (
+        data.performed > date.today()
+        or (printer.purchased and data.performed < printer.purchased)
+    ):
+        raise HTTPException(422, "conflict_service_date")
+    if data.hours is not None and data.hours > total:
+        raise HTTPException(422, "conflict_service_hours")
+
+
+@router.get("/printers/{pid}/maintenance")
+def service_history(pid: int, db: DB, user: Viewer):
+    get(db, m.Printer, pid)
+    return [
+        {
+            "id": row.id,
+            "performed": row.performed,
+            "hours": row.hours,
+            "notes": row.notes,
+            "checklist": row.checklist,
+        }
+        for row in db.scalars(
+            ordered_services().where(m.PrinterService.printer_id == pid)
+        )
+    ]
+
+
+@router.post("/printers/{pid}/maintenance")
+def record_maintenance(
+    pid: int, db: DB, user: Editor, body: ServiceInput | None = None
+):
+    with r.lock:
+        printer = get(db, m.Printer, pid)
+        data = body or ServiceInput()
+        total = maintenance(db, pid)[0]["total_hours"]
+        if (data.performed is None) != (data.hours is None):
+            raise HTTPException(422)
+        validate_service(data, printer, total)
+        entry = m.PrinterService(
+            printer_id=pid,
+            performed=data.performed or date.today(),
+            hours=total if data.hours is None else data.hours,
+            confirmed_at=None if data.performed else m.utcnow(),
+            notes=data.notes.strip(),
+            checklist=snapshot_tasks(printer.service_checklist, data.completed),
+        )
+        db.add(entry)
+        db.commit()
+        r.changed()
+        return {"id": entry.id}
+
+
+def service_entry(db: Session, pid: int, entry_id: int) -> m.PrinterService:
+    entry = get(db, m.PrinterService, entry_id)
+    if entry.printer_id != pid:
+        raise HTTPException(404)
+    return entry
+
+
+@router.put("/printers/{pid}/maintenance/{entry_id}")
+def edit_service(pid: int, entry_id: int, body: ServiceInput, db: DB, user: Editor):
+    with r.lock:
+        entry = service_entry(db, pid, entry_id)
+        if (
+            body.performed is None
+            or "hours" not in body.model_fields_set
+            or "notes" not in body.model_fields_set
+        ):
+            raise HTTPException(422)
+        # Preserve exact confirmation times and unknown legacy readings on note edits.
+        if (entry.performed, entry.hours) != (body.performed, body.hours):
+            if body.hours is None:
+                raise HTTPException(422, "conflict_service_reading")
+            validate_service(
+                body, get(db, m.Printer, pid), maintenance(db, pid)[0]["total_hours"]
+            )
+            entry.performed = body.performed
+            entry.hours = body.hours
+            entry.confirmed_at = None
+        if "completed" in body.model_fields_set:
+            # Corrections use the original tasks even if the printer has changed.
+            entry.checklist = snapshot_tasks(
+                [item["task"] for item in entry.checklist], body.completed
+            )
+        entry.notes = body.notes.strip()
+        db.commit()
+        r.changed()
+        return {"id": entry.id}
+
+
+@router.delete("/printers/{pid}/maintenance/{entry_id}", status_code=204)
+def delete_service(pid: int, entry_id: int, db: DB, user: Editor):
+    with r.lock:
+        entry = service_entry(db, pid, entry_id)
+        db.delete(entry)
+        db.commit()
+        r.changed()
 
 
 @router.delete("/printers/{pid}", status_code=204)
