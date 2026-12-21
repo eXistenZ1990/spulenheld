@@ -290,3 +290,23 @@ def test_printer_checklist_snapshots(client):
     assert client.get(path).json()[0]["checklist"] == [
         {"task": "Oil screws", "done": False}
     ]
+
+
+def test_a_service_edit_from_an_older_form_is_refused(client):
+    path = "printers/1/maintenance"
+    client.post(
+        "printers",
+        json={"connection": "none", "name": "T", "model": "T", "meter_hours": 10},
+    )
+    client.post(path, json={"notes": "Nozzle"})
+    opened = client.get(path).json()[0]
+    entry = path + "/" + str(opened["id"])
+    expected = {k: opened[k] for k in ("performed", "hours", "notes", "checklist")}
+    body = {k: opened[k] for k in ("performed", "hours", "notes")}
+    # Someone else corrects the note first.
+    first = dict(body, notes="Nozzle and belts", expected=expected)
+    assert client.put(entry, json=first).status_code == 200
+    stale = client.put(entry, json=dict(body, notes="Only nozzle", expected=expected))
+    assert stale.status_code == 409
+    assert stale.json()["detail"] == "conflict_changed"
+    assert client.get(path).json()[0]["notes"] == "Nozzle and belts"

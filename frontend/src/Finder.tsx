@@ -54,6 +54,10 @@ function results(data: Inventory, query: string) {
   return items;
 }
 
+// The shortcut as the keyboard shows it.
+const shortcut =
+  (/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl") + " K";
+
 export function Finder({ data }: { data: Inventory }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
@@ -83,14 +87,14 @@ export function Finder({ data }: { data: Inventory }) {
       <Button
         variant="secondary"
         className="finder-trigger"
-        aria-label={t("quickFind")}
+        // The name repeats the visible text, shortcut included (WCAG 2.5.3).
+        aria-label={`${t("quickFind")} ${shortcut}`}
         aria-haspopup="dialog"
         aria-keyshortcuts="Control+k Meta+k"
         onClick={() => setOpen(true)}
       >
         <Search size={18} />
-        <span>{t("quickFind")}</span>
-        <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"} K</kbd>
+        <span>{t("quickFind")}</span> <kbd>{shortcut}</kbd>
       </Button>
       <dialog
         className="finder"

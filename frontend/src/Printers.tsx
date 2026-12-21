@@ -73,6 +73,7 @@ export type Maintenance = {
 
 type Device = {
   id: number;
+  revision?: number;
   name: string;
   model: string;
   catalog_ref: string | null;
@@ -152,11 +153,12 @@ export function useLive(enabled: boolean) {
         stock = state.stock;
       };
       socket.onclose = (e) => {
-        if (!done) {
-          if (e.code === 1008)
-            client.invalidateQueries({ queryKey: ["session"] });
-          else timer = window.setTimeout(connect, 3000);
-        }
+        if (done) return;
+        // 1008: the session ended (the page then asks for the password and
+        // stops this hook) or a proxy changed the origin; try again later.
+        if (e.code === 1008)
+          client.invalidateQueries({ queryKey: ["session"] });
+        timer = window.setTimeout(connect, e.code === 1008 ? 30000 : 3000);
       };
     }
     connect();
@@ -238,6 +240,9 @@ function Wizard({
     reset: false,
   });
   const wasUnlinked = !printer || unlinked(printer.connection);
+  // What closing the dialog would throw away, compared with how it opened.
+  const draft = JSON.stringify({ form, reading, intervals, checklist });
+  const [pristine] = useState(draft);
   const [step, setStep] = useState<PrinterStep>(
     printer ? "connection" : "model",
   );
@@ -356,6 +361,8 @@ function Wizard({
           catalog_ref,
           login: connection === "prusalink" ? login : "",
           account_id: connection === "cloud" ? account_id : null,
+          // The server refuses the edit if someone saved after this form opened.
+          ...(printer && { revision: printer.revision }),
         },
       );
     },
@@ -717,6 +724,7 @@ function Wizard({
           setStep(next);
         }}
         close={close}
+        dirty={draft !== pristine}
         save={() => save.mutate()}
         busy={save.isPending}
         blocked={
@@ -1273,6 +1281,7 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
                       <button
                         key={s.id}
                         className={cls}
+                        aria-pressed={s.id === selected}
                         disabled={
                           !write ||
                           (!manual && (!full || p.status !== "online")) ||

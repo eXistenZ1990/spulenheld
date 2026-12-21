@@ -49,6 +49,14 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Downgrade schema."""
+    if op.get_bind().dialect.name == 'sqlite':
+        # SQLite cannot drop a column with a foreign key, and rebuilding printers
+        # would cascade-delete its AMS units, jobs and services. Stop with a clear
+        # message; the database stays consistent at this revision.
+        raise RuntimeError(
+            'Downgrading below c4d81e2f9a10 is not supported on SQLite. '
+            'Restore a backup made with the older version instead.'
+        )
     if op.get_bind().dialect.name != 'sqlite':
         op.drop_constraint('fk_printers_account_id', 'printers', type_='foreignkey')
     op.drop_column('printers', 'account_id')

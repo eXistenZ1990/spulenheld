@@ -12,7 +12,7 @@ import {
   Printer,
   ArrowUpRight,
 } from "lucide-react";
-import { api, date, t, lookup, title, type Inventory } from "./data";
+import { api, date, grams, t, lookup, title, type Inventory } from "./data";
 import { query, unitName, type Maintenance } from "./Printers";
 import { Button } from "./ui/button";
 import { needText, type CheckItem } from "./FilamentCheck";
@@ -146,7 +146,7 @@ export function History({ id }: { id: number }) {
                   {date(e.created)} · {eventName(e.kind)}
                   {printerName(e) && " · " + printerName(e)}
                 </span>
-                <b>{e.data.remaining} g</b>
+                <b>{grams(Number(e.data.remaining))}</b>
               </div>
             ))}
           </div>
@@ -375,7 +375,7 @@ export function Dashboard({
                     </span>
                     <b>
                       {key === "low"
-                        ? r.remaining + " g"
+                        ? grams(Number(r.remaining))
                         : exposureText({
                             ...r,
                             ...o.exposure?.find((x) => x.id === id),

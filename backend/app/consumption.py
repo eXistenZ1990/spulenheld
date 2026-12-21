@@ -251,35 +251,45 @@ def spread(usage: list[dict], seen: list[dict], capacity: dict[int, float]):
 
     Auto refill and a spool swap at runout feed one filament from several
     spools. Each spool in the order the print used it takes what it holds; the
-    last one takes the rest. capacity lists the spools whose stored weight
-    limits this; spools weighed by the AMS are left out and take the rest.
+    last one takes the rest. The chain starts with the first similar spool that
+    ran, whichever of them the color matched. capacity lists the spools whose
+    stored weight limits this; a spool weighed by the AMS can only take the
+    rest at the end. Returns the usage and whether the split is certain.
     """
     capacity = dict(capacity)
-    taken = {(e["slot_id"], e["spool_id"]) for e in usage}
+    keys = [(e["slot_id"], e["spool_id"]) for e in usage]
     result = []
-    for entry in usage:
+    certain = True
+    for index, entry in enumerate(usage):
         sid, grams = entry["spool_id"], entry["grams"]
-        if sid is None or not grams or grams <= capacity.get(sid, grams):
+        if sid is None or not grams:
             result.append(entry)
             continue
-        start = next(
-            i
-            for i, e in enumerate(seen)
-            if (e["slot_id"], e["spool_id"]) == (entry["slot_id"], sid)
-        )
-        chain = [seen[start]] + [
+        own = (entry["slot_id"], sid)
+        match = next(e for e in seen if (e["slot_id"], e["spool_id"]) == own)
+        others = set(keys[:index] + keys[index + 1 :])
+        chain = [
             e
-            for e in seen[start + 1 :]
+            for e in seen
             if e["spool_id"] is not None
-            and (e["slot_id"], e["spool_id"]) not in taken
-            and similar(e, seen[start])
+            and (e["slot_id"], e["spool_id"]) not in others
+            and ((e["slot_id"], e["spool_id"]) == own or similar(e, match))
         ]
+        if len(chain) == 1 and grams <= capacity.get(sid, grams):
+            result.append(entry)
+            continue
+        if any(e["spool_id"] not in capacity for e in chain[:-1]):
+            # How much an AMS-weighed spool fed before the next one is unknown.
+            result.append(entry)
+            certain = False
+            continue
+        # Spools of this chain are not shared with a later filament.
+        keys += [(e["slot_id"], e["spool_id"]) for e in chain]
         rest = grams
         for i, e in enumerate(chain):
             last = i == len(chain) - 1
             share = rest if last else min(rest, capacity.get(e["spool_id"], rest))
             share = round(max(share, 0.0), 2)
-            taken.add((e["slot_id"], e["spool_id"]))
             if share or last:
                 result.append(
                     {
@@ -294,7 +304,7 @@ def spread(usage: list[dict], seen: list[dict], capacity: dict[int, float]):
             rest = round(rest - share, 2)
             if not rest:
                 break
-    return result
+    return result, certain
 
 
 Reader = Callable[[str, str], list[dict]]
@@ -437,7 +447,8 @@ def run(job_id, fetch):
         }
         weighed = {k for k, v in spools.items() if v and estimated(db, p, v)}
         capacity = {k: v.remaining for k, v in spools.items() if v and k not in weighed}
-        usage = spread(usage, seen, capacity)
+        usage, certain = spread(usage, seen, capacity)
+        complete = complete and certain
         for entry in usage:
             spool = spools.get(entry["spool_id"]) if entry["spool_id"] else None
             if spool and entry["grams"]:

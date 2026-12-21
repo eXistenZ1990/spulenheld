@@ -54,3 +54,12 @@ it("shows only web images", async () => {
   expect(safeImage("data:image/png;base64,xx")).toBeUndefined();
   expect(safeImage("")).toBeUndefined();
 });
+
+it("writes grams in the page language", async () => {
+  const { grams } = await import("./data");
+  document.documentElement.lang = "de";
+  expect(grams(12.5)).toBe("12,5 g");
+  expect(grams(1234.567)).toBe("1.234,57 g");
+  document.documentElement.lang = "en";
+  expect(grams(12.5)).toBe("12.5 g");
+});

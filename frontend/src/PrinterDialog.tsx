@@ -22,6 +22,7 @@ export function PrinterDialog({
   busy,
   blocked,
   error,
+  dirty = false,
   children,
 }: {
   step: PrinterStep;
@@ -33,6 +34,8 @@ export function PrinterDialog({
   busy: boolean;
   blocked: boolean;
   error?: string;
+  /** Typed-in values that closing would throw away. */
+  dirty?: boolean;
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -41,6 +44,10 @@ export function PrinterDialog({
   const index = steps.indexOf(step);
   const next = steps[index + 1];
   const previous = steps[index - 1];
+  // A stray Escape or click must not throw away a filled-in draft.
+  const leave = () => {
+    if (!dirty || confirm(t("discardSetup"))) close();
+  };
   useLayoutEffect(() => {
     const node = dialog.current!;
     node.showModal();
@@ -60,7 +67,7 @@ export function PrinterDialog({
       aria-labelledby="setup-title"
       onCancel={(e) => {
         e.preventDefault();
-        if (!busy) close();
+        if (!busy) leave();
       }}
     >
       <div className="setup-top">
@@ -76,7 +83,7 @@ export function PrinterDialog({
             disabled={busy}
             variant="ghost"
             aria-label={t("closeSetup")}
-            onClick={close}
+            onClick={leave}
           >
             <X size={20} />
           </Button>
@@ -131,7 +138,7 @@ export function PrinterDialog({
               type="button"
               variant="ghost"
               disabled={busy}
-              onClick={close}
+              onClick={leave}
             >
               {t("cancel")}
             </Button>

@@ -80,6 +80,9 @@ class Settings(s.Input):
     use_remain: bool = False
     files: bool = True
     reset: bool = False
+    # The printer's revision when the form was opened; a newer one means
+    # someone saved in between, and this edit would undo their changes.
+    revision: int | None = None
 
 
 def admin(user):
@@ -165,6 +168,7 @@ def snapshot(db, admin=False):
         printers.append(
             {
                 "id": p.id,
+                "revision": p.revision,
                 "name": p.name,
                 "host": p.host,
                 "serial": "" if p.connection in PLACEHOLDER else p.serial,
@@ -238,6 +242,8 @@ def configure(body, db, user, pid):
             if pid
             else m.Printer(revision=fresh_revision(), firmware="")
         )
+        if pid and body.revision is not None and body.revision != p.revision:
+            raise HTTPException(409, "conflict_changed")
         unconnected = bool(pid) and p.connection in PLACEHOLDER
         was = p.connection if pid else None
         if was == "prusalink" and (
@@ -277,7 +283,9 @@ def configure(body, db, user, pid):
         omitted = optional - body.model_fields_set
         if "meter_hours" in body.model_fields_set:
             p.meter_at = m.utcnow() if body.meter_hours is not None else None
-        for key, value in body.model_dump(exclude={"code", "reset"} | omitted).items():
+        for key, value in body.model_dump(
+            exclude={"code", "reset", "revision"} | omitted
+        ).items():
             setattr(p, key, value)
         p.login = body.login or None
         try:
@@ -484,6 +492,20 @@ class ServiceInput(s.Input):
     notes: str = Field(default="", max_length=5000)
 
 
+class ServiceSnapshot(s.Input):
+    """An entry as the edit form showed it."""
+
+    performed: date
+    hours: float | None
+    notes: str
+    checklist: list[dict] = Field(default_factory=list, max_length=100)
+
+
+class ServiceEdit(ServiceInput):
+    # A different stored entry means someone saved in between.
+    expected: ServiceSnapshot | None = None
+
+
 def validate_service(data: ServiceInput, printer: m.Printer, total: float) -> None:
     if data.performed and (
         data.performed > date.today()
@@ -544,9 +566,17 @@ def service_entry(db: Session, pid: int, entry_id: int) -> m.PrinterService:
 
 
 @router.put("/printers/{pid}/maintenance/{entry_id}")
-def edit_service(pid: int, entry_id: int, body: ServiceInput, db: DB, user: Editor):
+def edit_service(pid: int, entry_id: int, body: ServiceEdit, db: DB, user: Editor):
     with r.lock:
         entry = service_entry(db, pid, entry_id)
+        seen = body.expected
+        if seen and (seen.performed, seen.hours, seen.notes, seen.checklist) != (
+            entry.performed,
+            entry.hours,
+            entry.notes,
+            entry.checklist,
+        ):
+            raise HTTPException(409, "conflict_changed")
         if (
             body.performed is None
             or "hours" not in body.model_fields_set

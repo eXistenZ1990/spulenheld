@@ -32,8 +32,17 @@ const blank: Form = {
 
 function Editor({ channel, close }: { channel?: Channel; close: () => void }) {
   const client = useQueryClient();
+  // Only the fields the server accepts: it refuses unknown ones such as id.
   const [form, setForm] = useState<Form>(
-    channel ? { ...channel, secret: "" } : blank,
+    channel
+      ? {
+          kind: channel.kind,
+          name: channel.name,
+          target: channel.target,
+          enabled: channel.enabled,
+          secret: "",
+        }
+      : blank,
   );
   const save = useMutation({
     mutationFn: () =>
@@ -41,7 +50,10 @@ function Editor({ channel, close }: { channel?: Channel; close: () => void }) {
         channel ? "channels/" + channel.id : "channels",
         channel ? "PUT" : "POST",
         {
-          ...form,
+          kind: form.kind,
+          name: form.name,
+          target: form.target,
+          enabled: form.enabled,
           // An empty field keeps the stored token when editing.
           secret: form.secret || (channel ? null : ""),
         },
@@ -114,7 +126,7 @@ function Editor({ channel, close }: { channel?: Channel; close: () => void }) {
         />
         {t("enabled")}
       </label>
-      {save.error && <p role="alert">{t("invalid")}</p>}
+      {save.error && <p role="alert">{save.error.message}</p>}
       <div className="flex gap-2 flex-wrap">
         <Button disabled={save.isPending}>{t("save")}</Button>
         <Button type="button" variant="ghost" onClick={close}>
@@ -151,7 +163,7 @@ export function Notifications() {
     queryFn: () => api("channels"),
   });
   const refresh = () => client.invalidateQueries({ queryKey: ["channels"] });
-  const test = useMutation({
+  const test = useMutation<Channel & { ok: boolean }, Error, number>({
     mutationFn: (id: number) => api(`channels/${id}/test`, "POST"),
     onSettled: refresh,
   });
@@ -159,6 +171,14 @@ export function Notifications() {
     mutationFn: (id: number) => api("channels/" + id, "DELETE"),
     onSuccess: refresh,
   });
+  // Feedback for the last test, also when the badge did not change.
+  const tested = test.data && (
+    <p role={test.data.ok ? "status" : "alert"}>
+      {test.data.ok
+        ? `${t("testSent")}: ${test.data.name}`
+        : `${t("channelError")} · ${failure(test.data.status)}`}
+    </p>
+  );
   const list = channels.data?.channels ?? [];
   return (
     <article className="panel">
@@ -170,6 +190,9 @@ export function Notifications() {
       {channels.data && !channels.data.smtp && <p>{t("smtpMissing")}</p>}
       {channels.error && <p role="alert">{t("failed")}</p>}
       {channels.data && !list.length && <p>{t("noChannels")}</p>}
+      {tested}
+      {test.error && <p role="alert">{test.error.message}</p>}
+      {remove.error && <p role="alert">{remove.error.message}</p>}
       <ul className="jobs">
         {list.map((c) => (
           <li key={c.id}>

@@ -239,3 +239,7 @@ it("keeps the sliced grams of unassigned filaments and can book nothing", async 
   // Jobs waiting for review stay listed beyond the newest ten.
   expect(calls.some((c) => c.url.includes("booking=review"))).toBe(true);
 });
+
+it("needs at least one row, so saving nothing goes through its confirmation", () => {
+  expect(valid([])).toBe(false);
+});

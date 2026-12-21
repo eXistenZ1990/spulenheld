@@ -208,3 +208,14 @@ it("keeps the deadline table locked until it is loaded", async () => {
   );
   await waitFor(() => expect(add.matches(":disabled")).toBe(false));
 });
+
+it("keeps a cleared deadline empty instead of switching it off", async () => {
+  serve({ "drying-limits": [{ material: "PLA", days: 60 }] });
+  show(<DryingLimits />);
+  fireEvent.click(screen.getByText("Trocknungsfristen je Material"));
+  const [days] = (await screen.findAllByLabelText(
+    "Tage",
+  )) as HTMLInputElement[];
+  fireEvent.change(days, { target: { value: "" } });
+  expect(days.value).toBe("");
+});

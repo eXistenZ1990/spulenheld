@@ -269,11 +269,24 @@ it("keeps the weight it was opened with when live data changes", async () => {
   );
   const { rerender } = render(form(row));
   // A print books 20 g and the app learns a barcode while the form is open.
-  rerender(form({ ...row, remaining: 480, barcodes: ["4012345678901"] }));
+  // The printer also learns the RFID tag of the spool it was loaded into.
+  rerender(
+    form({
+      ...row,
+      remaining: 480,
+      barcodes: ["4012345678901"],
+      tray_uuid: "A".repeat(32),
+      tag_uid: "04AABBCC",
+    }),
+  );
   fireEvent.click(screen.getByText("Speichern"));
   await vi.waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({ remaining: 500, loaded_remaining: 500 });
   expect(sent[0]).not.toHaveProperty("barcodes");
+  // Unchanged tags are left out, so the server keeps the learned ones.
+  expect(sent[0]).not.toHaveProperty("tray_uuid");
+  expect(sent[0]).not.toHaveProperty("tag_uid");
+  expect(sent[0]).not.toHaveProperty("nfc_id");
 });
 
 it("changes only the first color of a multicolor filament", () => {

@@ -27,6 +27,8 @@ const required =
   );
 const nullable =
   "tray_info_idx tray_uuid tag_uid nfc_id purchased opened dried".split(" ");
+// Spool tags that printers and the app learn while a form may be open.
+const tags = ["tray_uuid", "tag_uid", "nfc_id"];
 const codes = (value: unknown) =>
   String(value ?? "")
     .split(/[\s,]+/)
@@ -81,6 +83,9 @@ export function Editor({
   const [loaded] = useState(() => ({
     remaining: row?.remaining,
     barcodes: codes(row?.barcodes),
+    tags: Object.fromEntries(
+      tags.map((key) => [key, String(row?.[key] ?? "").trim()]),
+    ),
   }));
   const [gross, weigh] = useState("");
   // While a catalog entry is taken over, the form is locked so the result
@@ -97,6 +102,14 @@ export function Editor({
           key === "barcodes" &&
           edit &&
           codes(v[key]).join() === loaded.barcodes.join()
+        )
+          continue;
+        // Unchanged tags are left out so tags a printer learned meanwhile are kept.
+        if (
+          edit &&
+          k === "spools" &&
+          tags.includes(key) &&
+          String(v[key] ?? "").trim() === loaded.tags[key]
         )
           continue;
         const value = String(v[key] ?? "").trim();

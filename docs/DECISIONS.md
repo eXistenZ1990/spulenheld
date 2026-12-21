@@ -226,3 +226,11 @@ Preserve the PNG alpha channel in the web and Android interfaces. Let the card s
 - Detect return trips from the route change so the in-app back link and browser history use the same animation. Resolve the destination by record path, never by list position. When a record disappears from the filtered inventory, allow navigation without a matching reel.
 - Use a modal for new printers and keep editing inline. Preserve draft values across steps, clear connection credentials when switching protocols and exclude secrets from the review. The catalog can be skipped for manual entry. Use a scrollable body with persistent navigation on small screens.
 - Select a Bambu printer from its account without a prior catalog choice. Keep device loading explicit, verify details before saving and never guess a model from a partial name. A model picked from the catalog first stays when the selected device reports another one.
+
+## Functional review follow-ups (2026-12-21)
+
+- Concurrent edits of printers and maintenance entries are refused with 409 `conflict_changed` instead of last-write-wins. Printers reuse `printers.revision`, which only settings saves raise; maintenance entries compare the stored content with the form's copy, so no migration is needed. Spool tags are merged instead, like product barcodes, because printers learn them in the background and the user rarely edits them.
+- An ended session never swaps the page for the sign-in page while it holds a user; it asks for the password over the page. Logging out reloads the page and so still reaches the sign-in page.
+- An auto-refill chain that runs through an AMS-weighed spool before another spool goes to review. Its share cannot be derived from a stored weight, and guessing would book the wrong spool.
+- Downgrading below `c4d81e2f9a10` stops with a clear message on SQLite. Rebuilding `printers` there would cascade-delete AMS units, jobs and services; restoring a backup of the older version is the supported way back.
+- The printer wizard asks before discarding typed-in values. Saving and untouched drafts close without asking.

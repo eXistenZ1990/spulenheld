@@ -78,6 +78,7 @@ import {
   ChartLine,
 } from "lucide-react";
 import { Printers, useLive, Position } from "./Printers";
+import { signedIn, type SessionUser } from "./session";
 import { Costs } from "./Costs";
 
 const icons = {
@@ -745,7 +746,11 @@ function App() {
     queryKey: ["session"],
     queryFn: () => api("session"),
   });
-  const user = session.data?.user;
+  // The last signed-in user, so an ended session keeps the page mounted.
+  const [last, setLast] = useState<SessionUser>();
+  const current: SessionUser | null | undefined = session.data?.user;
+  if (current && current !== last) setLast(current);
+  const { user, lost } = signedIn(current, last, !!session.data?.setup);
   const offline = !online || session.data?.offline;
   const [expired, setExpired] = useState(false);
   useEffect(() => {
@@ -753,8 +758,10 @@ function App() {
     window.addEventListener(EXPIRED, expire);
     return () => window.removeEventListener(EXPIRED, expire);
   }, []);
-  const role = offline ? "reader" : user?.role;
-  useLive(!!user && !offline);
+  const asking = expired || lost;
+  // Without a user the sign-in page shows; the fallback only satisfies types.
+  const role = offline ? "reader" : (user?.role ?? "reader");
+  useLive(!!user && !offline && !asking);
   const inventory = useQuery<Inventory>({
     queryKey: ["inventory"],
     enabled: !!user,
@@ -763,12 +770,18 @@ function App() {
         await Promise.all(sections.map(async (k) => [k, await api(k)])),
       ) as Inventory,
   });
-  if (session.isError || inventory.isError) return <Retry />;
+  // A failed refresh keeps the loaded page (and open forms, for example while
+  // the session is renewed); only a first load without data asks to retry.
+  if (
+    (session.isError && !session.data) ||
+    (inventory.isError && !inventory.data)
+  )
+    return <Retry />;
   if (session.isPending) return <p>{t("loading")}</p>;
   if (!user) return <Login setup={session.data.setup} />;
   return (
     <div className="shell">
-      {expired && (
+      {asking && (
         <Relogin username={user.username} done={() => setExpired(false)} />
       )}
       <aside>

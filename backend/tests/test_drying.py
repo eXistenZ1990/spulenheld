@@ -505,3 +505,10 @@ def test_a_back_dated_drying_counts_the_time_since_its_date(client):  # noqa: F8
     events = client.get(f"spools/{row['id']}/events").json()
     dried = [e for e in events if e["kind"] == "dried"]
     assert dried and all(e["data"]["price"] == 0.025 for e in dried)
+
+
+def test_an_invalid_drying_interval_falls_back_to_the_default(monkeypatch):
+    monkeypatch.setenv("DRYING_SECONDS", "1m")
+    assert drying.interval() == 60
+    monkeypatch.setenv("DRYING_SECONDS", "-5")
+    assert drying.interval() == 0

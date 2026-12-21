@@ -60,7 +60,9 @@ function stub(reply: (url: string, init?: RequestInit) => unknown): Call[] {
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
-      return new Response(JSON.stringify(reply(url, init)), {
+      const answer = reply(url, init);
+      if (answer instanceof Response) return answer;
+      return new Response(JSON.stringify(answer), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });
@@ -505,6 +507,13 @@ it("validates manual entries without a catalog and discards a cancelled draft", 
   expect(screen.getByText("Werkstatt")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Zurück" }));
   expect(screen.getByLabelText("Name")).toHaveProperty("value", "Werkstatt");
+  // A filled-in draft is only discarded after confirmation.
+  const ask = vi.fn(() => false);
+  vi.stubGlobal("confirm", ask);
+  fireEvent.click(screen.getByRole("button", { name: "Abbrechen" }));
+  expect(ask).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  ask.mockReturnValue(true);
   fireEvent.click(screen.getByRole("button", { name: "Abbrechen" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(calls.some((c) => c.init?.method === "POST")).toBe(false);
@@ -714,4 +723,26 @@ it("saves purchase date, current meter and custom service limits", async () => {
     service_hours: 400,
     meter_hours: 710.5,
   });
+});
+
+it("sends the revision the edit form was opened with and names a conflict", async () => {
+  const calls = stub((url, init) =>
+    url.endsWith("printer-catalog")
+      ? catalog
+      : init?.method === "PUT"
+        ? new Response(JSON.stringify({ detail: "conflict_changed" }), {
+            status: 409,
+          })
+        : { ...empty, printers: [{ ...linked, revision: 4 }] },
+  );
+  show(<Printers data={inventory} role="admin" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Bearbeiten" }));
+  fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
+  expect(
+    await screen.findByText(/inzwischen geändert/, undefined, {
+      timeout: 3000,
+    }),
+  ).toBeTruthy();
+  const put = calls.find((c) => c.init?.method === "PUT");
+  expect(JSON.parse(String(put?.init?.body)).revision).toBe(4);
 });

@@ -137,6 +137,8 @@ const labels: Record<string, string> = {
     "Der Eintrag wird noch verwendet, etwa von Filamenten oder Spulen.|The entry is still in use, for example by filaments or spools.",
   conflict_cycle:
     "Ein Lagerort kann nicht in sich selbst liegen.|A place cannot lie inside itself.",
+  conflict_changed:
+    "Jemand hat das inzwischen geändert. Schließe das Formular und öffne es neu.|Someone changed this in the meantime. Close the form and open it again.",
   conflict_slot:
     "Die Spule steckt im Drucker. Entnimm sie zuerst.|The spool is in a printer. Take it out first.",
   conflict_barcode:
@@ -182,6 +184,8 @@ const labels: Record<string, string> = {
   serviceHistory: "Wartungshistorie|Maintenance history",
   serviceAdd: "Wartung nachtragen|Add past maintenance",
   serviceEmpty: "Noch keine Wartung erfasst.|No maintenance recorded yet.",
+  serviceGone:
+    "Der bearbeitete Eintrag wurde inzwischen gelöscht.|The entry being edited was deleted in the meantime.",
   serviceDate: "Wartungsdatum|Service date",
   serviceMeter:
     "Druckstunden bei Wartung (gesamt)|Total print hours at service",
@@ -217,6 +221,8 @@ const labels: Record<string, string> = {
   setupLink: "Verbindung|Connection",
   setupNext: "Weiter|Next",
   closeSetup: "Assistent schließen|Close wizard",
+  discardSetup:
+    "Eingaben verwerfen und den Assistenten schließen?|Discard your input and close the wizard?",
   printerDetails: "Druckerdaten|Printer details",
   printerReview: "Prüfen|Review",
   setup_model:
@@ -286,6 +292,12 @@ i18n.use(initReactI18next).init({
 export const t = (key: string): string => i18n.t(key);
 /** Window event fired when the server no longer accepts the sign-in. */
 export const EXPIRED = "spulenheld:expired";
+
+/** A weight in grams in the page language, such as "12,5 g". */
+export const grams = (value: number) =>
+  value.toLocaleString(document.documentElement.lang || undefined, {
+    maximumFractionDigits: 2,
+  }) + " g";
 
 export function clearCache() {
   for (const key of Object.keys(localStorage))

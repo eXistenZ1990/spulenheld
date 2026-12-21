@@ -553,3 +553,39 @@ def test_conflicts_name_their_reason(client):
     client.post("locations", json={"name": "B", "parent_id": 1})
     cycle = client.put("locations/1", json={"name": "A", "parent_id": 2})
     assert (cycle.status_code, cycle.json()["detail"]) == (409, "conflict_cycle")
+
+
+def test_a_printer_edit_from_an_older_form_is_refused(client, monkeypatch):
+    monkeypatch.setenv("SECRET_KEY", "t" * 40)
+    printer = {"name": "Werkbank", "model": "Test", "connection": "none"}
+    assert client.post("printers", json=printer).status_code == 201
+    opened = client.get("printers").json()["printers"][0]["revision"]
+    # Someone else saves first.
+    first = client.put("printers/1", json=dict(printer, name="A", revision=opened))
+    assert first.status_code == 200
+    # The form opened before that save must not overwrite it.
+    stale = client.put("printers/1", json=dict(printer, name="B", revision=opened))
+    assert stale.status_code == 409
+    assert stale.json()["detail"] == "conflict_changed"
+    assert client.get("printers").json()["printers"][0]["name"] == "A"
+    # Without a revision (older clients) the edit still works.
+    assert client.put("printers/1", json=dict(printer, name="C")).status_code == 200
+
+
+def test_a_spool_edit_without_tag_fields_keeps_the_learned_tags(client):
+    client.post("brands", json={"name": "ABC"})
+    client.post(
+        "products",
+        json={"brand_id": 1, "name": "Basic", "colors": ["#001122"], "material": "PLA"},
+    )
+    spool = {"product_id": 1, "remaining": 1000, "tare": 200, "initial": 1000}
+    tags = {"tray_uuid": "A" * 32, "tag_uid": "04AABBCC", "nfc_id": "nfc-1"}
+    assert client.post("spools", json=dict(spool, **tags)).status_code == 201
+    # A form opened before a printer learned the tags leaves them out.
+    edited = client.put("spools/1", json=dict(spool, notes="Regal oben"))
+    assert edited.status_code == 200
+    assert {k: edited.json()[k] for k in tags} == tags
+    # Sending them explicitly still clears them.
+    cleared = client.put("spools/1", json=dict(spool, tray_uuid=None))
+    assert cleared.json()["tray_uuid"] is None
+    assert cleared.json()["tag_uid"] == "04AABBCC"

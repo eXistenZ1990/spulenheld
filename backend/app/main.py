@@ -169,6 +169,13 @@ def register(model, schema, output):
                 # Codes learned by the app meanwhile survive edits that leave them out.
                 values = {k: v for k, v in values.items() if k != "barcodes"}
             barcodes.ensure_unique(db, row.id, values.get("barcodes", []))
+        if isinstance(row, m.Spool) and not new:
+            # Tags a printer or the app learned meanwhile survive edits that leave
+            # them out, such as a form opened before the spool was loaded.
+            for key in ("tray_uuid", "tag_uid", "nfc_id"):
+                if key not in body.model_fields_set:
+                    values.pop(key, None)
+                    setattr(body, key, getattr(row, key))
         changes = []
         # Drying rules compare the dates before and after this save.
         before = (

@@ -158,8 +158,19 @@ def sample(db: Session, now: dt.datetime | None = None) -> None:
     db.commit()
 
 
+DEFAULT_SECONDS = 60
+
+
 def interval() -> int:
-    return max(0, int(os.getenv("DRYING_SECONDS", "60")))
+    """DRYING_SECONDS; 0 or less switches sampling off."""
+    raw = os.getenv("DRYING_SECONDS", "").strip()
+    if not raw:
+        return DEFAULT_SECONDS
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        logger.warning("DRYING_SECONDS is not a number; using %s", DEFAULT_SECONDS)
+        return DEFAULT_SECONDS
 
 
 def loop(stop: threading.Event) -> None:

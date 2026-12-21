@@ -264,9 +264,14 @@ export function DryingLimits() {
                   required
                   min={0}
                   max={3650}
-                  value={row.days}
+                  // A cleared field stays empty, so "required" asks for a
+                  // value instead of quietly switching the deadline off.
+                  value={Number.isNaN(row.days) ? "" : row.days}
                   onChange={(e) =>
-                    edit(index, { days: Number(e.target.value) })
+                    edit(index, {
+                      days:
+                        e.target.value === "" ? NaN : Number(e.target.value),
+                    })
                   }
                 />
               </label>

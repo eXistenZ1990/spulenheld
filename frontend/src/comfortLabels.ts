@@ -136,6 +136,7 @@ export const comfortLabels = {
   inactive: "Inaktiv|Inactive",
   sendTest: "Test senden|Send test",
   channelOk: "Zustellung erfolgreich|Delivered",
+  testSent: "Testnachricht zugestellt|Test message delivered",
   channelError: "Zustellung fehlgeschlagen|Delivery failed",
   channel_auth:
     "Zugangsdaten abgelehnt (Token oder SMTP-Passwort prüfen)|Credentials refused (check token or SMTP password)",

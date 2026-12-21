@@ -1028,3 +1028,50 @@ def test_printer_settings_refresh_the_inventory_but_status_does_not(env):
         reports.changed()
         assert reports.stock == stock + 1
         assert reports.counters() == (reports.version, reports.stock)
+
+
+def _tray(slot, spool, color="#FF0000"):
+    return {"slot_id": slot, "spool_id": spool, "material": "PLA", "color": color}
+
+
+def test_refill_starts_with_the_spool_that_ran_first_even_if_the_later_one_matched():
+    # The later spool's color is a hair closer to the sliced color.
+    seen = [_tray(1, 10, "#FF0000"), _tray(2, 20, "#FF0001")]
+    usage, _ = consumption.allocate(
+        [{"type": "PLA", "color": "#FF0001", "grams": 300}], seen, 1.0
+    )
+    assert usage[0]["spool_id"] == 20
+    result, certain = consumption.spread(usage, seen, {10: 40, 20: 1000})
+    assert certain
+    assert [(u["spool_id"], u["grams"]) for u in result] == [(10, 40), (20, 260)]
+
+
+def test_refill_through_a_spool_weighed_by_the_ams_needs_review():
+    # Spool 10 is weighed by the AMS, so how much it fed is unknown.
+    seen = [_tray(1, 10), _tray(2, 20)]
+    usage = [
+        {
+            "slot_id": 1,
+            "spool_id": 10,
+            "grams": 300,
+            "material": "PLA",
+            "color": "#FF0000",
+        }
+    ]
+    result, certain = consumption.spread(usage, seen, {20: 1000})
+    assert not certain
+    assert result == usage
+
+
+def test_a_single_spool_is_not_spread():
+    seen = [_tray(1, 10), _tray(2, 20, "#0000FF")]
+    usage = [
+        {
+            "slot_id": 1,
+            "spool_id": 10,
+            "grams": 30,
+            "material": "PLA",
+            "color": "#FF0000",
+        }
+    ]
+    assert consumption.spread(usage, seen, {10: 5, 20: 1000}) == (usage, True)

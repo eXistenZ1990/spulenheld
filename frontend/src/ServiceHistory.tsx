@@ -28,6 +28,14 @@ function useServiceChange(printer: number, close: () => void) {
       ]);
       close();
     },
+    onError: async (error) => {
+      // Someone saved this entry meanwhile: show their version, not the old copy.
+      if (error.message !== t("conflict_changed")) return;
+      await client.invalidateQueries({
+        queryKey: ["service-history", printer],
+      });
+      close();
+    },
   });
 }
 
@@ -70,6 +78,15 @@ function ServiceForm({
                 performed: String(data.get("performed")),
                 hours: hours === "" ? null : Number(hours),
                 notes,
+                // The server refuses the edit if the entry changed meanwhile.
+                ...(entry && {
+                  expected: {
+                    performed: entry.performed,
+                    hours: entry.hours,
+                    notes: entry.notes,
+                    checklist: entry.checklist ?? [],
+                  },
+                }),
               },
         });
       }}
@@ -205,13 +222,20 @@ export function ServiceHistory({
   write: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [editing, edit] = useState<Entry | "new" | null>(null);
+  const [chosen, edit] = useState<Entry | "new" | null>(null);
   const close = () => edit(null);
   const history = useQuery<Entry[]>({
     queryKey: ["service-history", printer],
     queryFn: () => api(path(printer)),
     enabled: open,
   });
+  // Someone else may delete the entry being edited; leave the edit mode then.
+  const gone =
+    !!chosen &&
+    chosen !== "new" &&
+    !!history.data &&
+    !history.data.some((entry) => entry.id === chosen.id);
+  const editing = gone ? null : chosen;
   const change = useServiceChange(printer, close);
   const locale = localStorage.lang || "de";
   return (
@@ -242,6 +266,7 @@ export function ServiceHistory({
           />
         )}
         {!editing && change.error && <p role="alert">{change.error.message}</p>}
+        {gone && <p role="status">{t("serviceGone")}</p>}
         {history.error && <p role="alert">{t("failed")}</p>}
         {history.isLoading && <p>{t("loading")}</p>}
         {history.data?.length === 0 && !editing && <p>{t("serviceEmpty")}</p>}

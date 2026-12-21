@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { History as Clock } from "lucide-react";
-import { api, date, lookup, t, title, type Inventory } from "./data";
+import { api, date, grams, lookup, t, title, type Inventory } from "./data";
 import { Button } from "./ui/button";
 import { FilamentCheck, type Check } from "./FilamentCheck";
 
@@ -42,12 +42,16 @@ const stateName = (job: Job) =>
   t(job.state === "failed" ? "printFailed" : job.state);
 
 export function valid(drafts: Draft[]) {
-  return drafts.every(
-    (d) =>
-      Number(d.spool_id) > 0 &&
-      d.grams.trim() !== "" &&
-      Number(d.grams) >= 0 &&
-      Number(d.grams) <= 100000,
+  // No rows means "nothing used", which has its own confirmed button.
+  return (
+    drafts.length > 0 &&
+    drafts.every(
+      (d) =>
+        Number(d.spool_id) > 0 &&
+        d.grams.trim() !== "" &&
+        Number(d.grams) >= 0 &&
+        Number(d.grams) <= 100000,
+    )
   );
 }
 
@@ -216,7 +220,7 @@ export function Jobs({
               {job.state !== "running" && (
                 <span className={"badge " + job.booking}>
                   {t(job.booking)}
-                  {job.booking === "booked" && ` · ${job.grams} g`}
+                  {job.booking === "booked" && ` · ${grams(job.grams)}`}
                 </span>
               )}
               {!!job.cost && (
@@ -240,7 +244,7 @@ export function Jobs({
                     t("unassignedUse") +
                     (u.material ? ` · ${u.material} ${u.color ?? ""}` : "")
                   )}
-                  {u.grams != null && ` · ${u.grams} g`}
+                  {u.grams != null && ` · ${grams(u.grams)}`}
                 </p>
               );
             })}

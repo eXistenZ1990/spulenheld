@@ -104,18 +104,19 @@ test("inventory, labels, warnings, backup restore and offline access", async ({
     await page.request.get((await backup.getAttribute("href"))!)
   ).body();
   await page.request.delete(api + "spools/1");
-  await page
-    .locator('input[accept=".shb"]')
-    .setInputFiles({
-      name: "demo.shb",
-      mimeType: "application/octet-stream",
-      buffer: raw,
-    });
+  await page.locator('input[accept=".shb"]').setInputFiles({
+    name: "demo.shb",
+    mimeType: "application/octet-stream",
+    buffer: raw,
+  });
   page.once("dialog", (dialog) => dialog.accept());
+  // The restore ends every session and reloads the page; sign in after that.
+  const reloaded = page.waitForEvent("load");
   await page
     .locator("button")
     .filter({ hasText: "Sicherung wiederherstellen" })
     .click();
+  await reloaded;
   await page.getByLabel("Benutzername").fill(account.username);
   await page.getByLabel("Passwort").fill(password);
   await page.getByRole("button", { name: "Anmelden" }).click();
