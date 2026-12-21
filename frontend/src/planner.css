@@ -1,0 +1,129 @@
+.planner.panel {
+  padding: 0;
+  min-width: 0;
+}
+.planner > button {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  width: 100%;
+  padding: 1rem 1.25rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+.planner > button svg:first-child {
+  color: var(--accent);
+}
+.planner > button svg:last-child {
+  margin-left: auto;
+}
+.planner > button[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.plan-body {
+  padding: 0 1.25rem 1rem;
+  display: grid;
+  gap: 0.8rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.plan-inputs,
+.plan-total {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  align-items: end;
+}
+.plan-inputs label {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.plan-inputs .plan-file {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  border: 1px dashed var(--accent);
+  border-radius: 0.8rem;
+  min-height: 44px;
+  position: relative;
+}
+.plan-file:focus-within {
+  outline: 2px solid var(--accent);
+}
+.plan-total {
+  background: var(--soft);
+  padding: 0.8rem;
+  border-radius: 0.8rem;
+  justify-content: space-between;
+}
+.plan-row {
+  display: grid;
+  align-items: center;
+  gap: 1rem;
+  grid-template-columns: 4rem 1fr auto auto;
+  border-top: 1px solid var(--line);
+  padding-top: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.plan-row .filament {
+  width: 100%;
+  height: auto;
+}
+.plan-row:hover b,
+.plan-total b {
+  color: var(--accent);
+}
+.plan-row p {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+@media (max-width: 680px) {
+  .plan-row {
+    grid-template-columns: 3rem 1fr auto;
+    gap: 0.5rem;
+  }
+  .plan-row div:last-of-type {
+    grid-column: 2/-1;
+  }
+  .plan-row > svg:last-child {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}
+.ams-plan,
+.ams-demand {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.ams-demand {
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+}
+.ams-request,
+.ams-actions {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ams-request i {
+  width: 1.3rem;
+  height: 1.3rem;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+}
+.ams-request span {
+  margin-left: auto;
+}
+.ams-actions b {
+  background: var(--soft);
+  padding: 0.4rem 0.7rem;
+  border-radius: 0.6rem;
+}
+.ams-actions:empty {
+  display: none;
+}

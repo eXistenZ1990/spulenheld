@@ -23,9 +23,21 @@ Deutsch ist voreingestellt. Die Sprachschaltfläche wechselt zu Englisch. Das Sy
 
 Auf der Startseite zählen alle Spulen mit positivem Restgewicht außer leeren und archivierten Spulen. Für den Restwert wird der Preis je Spule anteilig zum Restgewicht gerechnet. Fehlt der Kaufpreis, gilt der Filamentpreis. Spulen ohne Preis tragen zum Gewicht bei und werden beim Wert gesondert ausgewiesen.
 
+Unter **Übersicht → Druck planen** den Verbrauch für eine Spule in Gramm eingeben oder **G-Code / 3MF lokal lesen** wählen. Der Planer erscheint, sobald eine Spule auf Lager ist. Die Datei bleibt im Browser. Er erkennt einzelne Angaben wie `; filament used [g] = 125` am Anfang oder Ende einer Textdatei. Bei mehreren Werkzeugen den Bedarf pro Spule einzeln eingeben.
+
+Material auswählen und Farbe, Durchmesser und Verfügbarkeit prüfen. Bei 125 g Verbrauch und den Standardwerten muss eine Spule mindestens 137,5 g enthalten. Die Liste zeigt zuerst Spulen ohne Trocknungshinweis und innerhalb jeder Gruppe die knappste ausreichende Spule. Reicht keine, siehst du, wie viel der vollsten fehlt. Der angezeigte Rest und die Materialkosten berücksichtigen nur den Verbrauch. Ein Klick öffnet die Spulendetails. Die Planung reserviert und verbucht nichts.
+
 Unter **Filamente → Bearbeiten → Weitere Angaben** lassen sich Mindestbestand in Spulen und ein Shop-Link festlegen. Die Einkaufsliste zeigt pro Filament die Differenz zwischen Mindestbestand und verfügbarem Bestand. Null deaktiviert den Mindestbestand. Die Spulendetails enthalten den Gewichtsverlauf mit Datum, Ereignis und Gramm.
 
 In **Übersicht → Warnschwellen** können Admins die Standardwerte ändern. Eine Warnung erscheint unter 100 g, bei einer Feuchtestufe ab 4 von 5 an verbundenen AMS-Einheiten oder wenn eine geöffnete Spule länger an der Luft lag, als ihr Material verträgt (Fristen je Material unter **Trocknungsfristen je Material**, sonst 30 Tage). Zeit an einem trockenen Lagerort oder in einem trockenen AMS zählt nicht. Die Feuchtestufe ist keine Prozentangabe. Null Tage schaltet den Trocknungshinweis ab. Beim Druckstart warnt Spulenheld, wenn eine Spule weniger hat als geplant plus Reserve (Standard 10 %, mindestens 10 g). Warnungen erscheinen in der Weboberfläche.
+
+### Mehrfarbdruck mit Bambu Studio
+
+Nach dem Slicen die geslicte Platte oder alle geslicten Platten als 3MF exportieren. Unter **Übersicht → Druck planen → G-Code / 3MF lokal lesen** die Datei öffnen, die gewünschte Druckplatte und bei mehreren Druckern den Drucker mit AMS auswählen. Eine reine Projektdatei ohne Verbrauchsdaten reicht nicht aus. Die Datei bleibt im Browser.
+
+F1, F2 usw. bezeichnen die Filamente aus Bambu Studio. Für jedes Filament gilt eine eigene Reserve. Bei 40 g und 50 g sind mit den Standardwerten insgesamt 110 g erforderlich. Der Planer sucht pro Filament eine eigene 1,75-mm-Spule mit gleicher Materialbezeichnung und ausreichendem Restgewicht. Er bevorzugt gleiche Farbcodes und markiert ähnliche Farbtöne. Bitte auch Materialvariante, Spulenmaße und AMS-Eignung prüfen.
+
+**Geladen lassen**, **Einlegen** und **Spule wechseln** beziehen sich auf die letzte bekannte Belegung. Die Zahl nach dem AMS-Namen bezeichnet den Platz. Aktive Plätze bleiben vor einem Wechsel geschützt. Spulen an anderen Druckern oder externen Haltern werden bei ausgewähltem AMS übersprungen. Ohne bekannte AMS-Plätze siehst du Bestandsvorschläge. Prüfe die Zuordnung vor dem Druck in Bambu Studio. Spulenheld sendet keine Befehle und ändert keine Zuordnungen.
 
 ## QR-Etiketten und Offline-Modus
 

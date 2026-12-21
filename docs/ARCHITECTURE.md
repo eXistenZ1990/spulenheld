@@ -156,3 +156,15 @@ The overview computes elapsed days and whole print hours per printer. The dashbo
 GET /printers lists each printer's `revision`, which only a settings save raises. The edit form sends it back; PUT /printers/{pid} with an older revision answers 409 `conflict_changed` instead of overwriting another user's save. Clients that send none (the app) are not checked.
 
 The printer stores its ordered task names in service_checklist. Each service stores an independent JSON checklist of task names and completion flags. POST uses the current printer list. PUT validates completed names against the entry’s original list and preserves flags if the field is omitted. Backups include both columns. Older records default to empty lists.
+
+## Pre-print planning
+
+The dashboard's PrintPlanner uses inventory rows and the overview's reserve limits and drying warnings. It checks each in-stock spool independently. Required grams are the larger of the percentage and absolute reserve calculations, rounded to two decimals as in consumption.evaluate. Estimated cost and projected remainder use only the slicer estimate. The plan lives in component state and is discarded on close. No API, database or printer writes occur.
+
+The browser reads at most the first and last 256 KiB of a text G-code file. Only scalar "filament used [g]" comments with a colon or equals sign are accepted. Conflicting or multi-tool values require manual input. Imported weights round up to hundredths of a gram.
+
+## Bambu plate planning
+
+PrintPlanner lazy-loads zip.js for local 3MF archives. It reads only Metadata/slice_info.config, with CRC checking, bounded output (5 MiB), at most 10,000 entries, 256 used plates and 32 used filaments per plate. It rejects malformed weights, colors, duplicate identifiers and XML document types. AmsPlan recomputes the selected plate from inventory, dashboard limits and the latest printer snapshot. No printer connection or server upload is required.
+
+The rectangular Hungarian assignment in amsPlan.ts assigns distinct inventory spools to the plate's filament IDs. Unmatched columns allow partial plans. Compatible candidates have the same normalized material, 1.75 mm diameter, adequate weight including individual reserve and an RGB distance at most 45 from a listed color. Costs prioritize coverage, exact color, shade proximity, drying, loaded spools and smaller remaining weights. Preserve selected loaded positions, then fill inactive empty slots before suggesting swaps. Show missing slots independently of missing stock.

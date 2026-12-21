@@ -1,3 +1,4 @@
+import { PrintPlanner } from "./PrintPlanner";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import {
@@ -298,6 +299,34 @@ export function Dashboard({
           </Link>
         ))}
       </div>
+      {o.count > 0 && (
+        <PrintPlanner
+          machines={(devices.data?.printers ?? [])
+            .map((p) => ({
+              id: p.id,
+              name: p.name,
+              status: p.status,
+              bays: p.units
+                .filter((u) => u.kind.startsWith("AMS"))
+                .flatMap((u) =>
+                  u.slots.map((s) => ({
+                    name: unitName(u) + " · " + (s.index + 1),
+                    spool: s.spool,
+                    active: s.active,
+                    occupied:
+                      s.spool !== null || Object.keys(s.report).length > 0,
+                  })),
+                ),
+              elsewhere: slots
+                .filter((x) => x.p.id !== p.id || !x.u.kind.startsWith("AMS"))
+                .flatMap((x) => (x.s.spool === null ? [] : [x.s.spool])),
+            }))
+            .filter((m) => m.bays.length)}
+          data={data}
+          limits={o.limits}
+          dry={o.dry}
+        />
+      )}
       <div className="pair">
         <article className="panel">
           <h2>

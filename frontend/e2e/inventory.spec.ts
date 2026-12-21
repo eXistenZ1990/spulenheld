@@ -1,3 +1,4 @@
+import { ZipWriter, Uint8ArrayWriter, TextReader } from "@zip.js/zip.js";
 import { test, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 test("set up a fresh test installation, create and move a spool", async ({
@@ -176,4 +177,55 @@ test("set up a fresh test installation, create and move a spool", async ({
   await card.click();
   await page.getByLabel("Sprache").click();
   await expect(page.getByText("Edit", { exact: true })).toBeVisible();
+  await page.getByRole("navigation").getByText("Overview").click();
+  await page.getByRole("button", { name: "Plan a print" }).click();
+  await page.getByLabel("Read local G-code / 3MF").setInputFiles({
+    name: "plate.gcode",
+    mimeType: "text/plain",
+    buffer: Buffer.from("; filament used [g] = 125"),
+  });
+  await expect(page.getByLabel("Slicer estimate (g)")).toHaveValue("125");
+  await expect(page.locator(".plan-total")).toContainText("137.5 g");
+  await expect(page.locator(".plan-row").first()).toContainText(
+    "After printing",
+  );
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await page.getByLabel("Slicer estimate (g)").fill("90000");
+  await expect(page.locator(".plan-row")).toContainText("Short by");
+  const zip = new ZipWriter(new Uint8ArrayWriter(), { useWebWorkers: false });
+  await zip.add(
+    "Metadata/slice_info.config",
+    new TextReader(`<config>
+ <plate><metadata key="index" value="2"/><filament id="1" type="PLA" color="#00796BFF" used_g="40.5"/><filament id="3" type="PETG" color="#FF0000" used_g="50"/></plate>
+ <plate><metadata key="index" value="4"/><filament id="2" type="PLA" color="#00796B" used_g="200"/></plate></config>`),
+  );
+  const upload = page.getByLabel("Read local G-code / 3MF");
+  await upload.setInputFiles({
+    name: "print.gcode.3mf",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from(await zip.close()),
+  });
+  await expect(page.locator(".ams-demand")).toHaveCount(2);
+  await expect(page.locator(".ams-demand").first()).toContainText(
+    "Same colour code",
+  );
+  await expect(page.locator(".ams-demand").last()).toContainText(
+    "No additional matching",
+  );
+  await expect(page.locator(".plan-total")).toContainText("110.5 g");
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await page.getByLabel("Build plate").selectOption("4");
+  await expect(page.locator(".ams-demand")).toHaveCount(1);
+  await expect(page.locator(".plan-total")).toContainText("220 g");
+  await upload.setInputFiles({
+    name: "broken.3mf",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from("invalid"),
+  });
+  await expect(page.getByText(/No readable plate data/)).toBeVisible();
+  await expect(page.locator(".ams-demand")).toHaveCount(0);
 });

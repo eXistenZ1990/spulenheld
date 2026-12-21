@@ -234,3 +234,14 @@ Preserve the PNG alpha channel in the web and Android interfaces. Let the card s
 - An auto-refill chain that runs through an AMS-weighed spool before another spool goes to review. Its share cannot be derived from a stored weight, and guessing would book the wrong spool.
 - Downgrading below `c4d81e2f9a10` stops with a clear message on SQLite. Rebuilding `printers` there would cascade-delete AMS units, jobs and services; restoring a backup of the older version is the supported way back.
 - The printer wizard asks before discarding typed-in values. Saving and untouched drafts close without asking.
+
+## Single-spool planning (2026-12-21)
+
+- Prefer sufficient spools without drying warnings, then the smallest sufficient remainder to use up partial spools. When none qualify, show the smallest shortfall including reserve.
+- Keep file parsing local and bounded. A weight cannot establish filament compatibility or availability during another job. Show status and location, leave material selection to the user and never reserve stock or trigger a print.
+
+## Bambu Studio plate suggestions
+
+- Use the same slice_info.config fields as the printer-side usage reader. Select one plate explicitly and treat filament IDs as slicer identifiers independent of physical AMS slots.
+- Optimize across colors to avoid double allocation. RGB distance is a heuristic. Label substitutions and multicolour products, and leave physical compatibility checks and all loading decisions to the operator.
+- Exclude spools assigned outside the selected printer's AMS. Use inventory alone if there are no AMS slots. Never send commands, reserve inventory or modify assignments from the planner.

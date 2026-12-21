@@ -38,6 +38,48 @@ const labels: Record<string, string> = {
   ...prusaLabels,
   ...dryingLabels,
   ...accountLabels,
+  planTitle: "Druck planen|Plan a print",
+  planHint:
+    "Gramm eingeben oder geslicte Bambu-3MF für den AMS-Vorschlag öffnen. Bitte Material, Farbe und Durchmesser abgleichen. Der Bestand bleibt unverändert.|Enter grams or open a sliced Bambu 3MF for AMS suggestions. Verify material, colour and diameter. Stock stays unchanged.",
+  planAmount: "Slicer-Verbrauch (g)|Slicer estimate (g)",
+  planAll: "Alle Materialien|All materials",
+  planFile: "G-Code / 3MF lokal lesen|Read local G-code / 3MF",
+  planZipError:
+    "Keine lesbaren Plattendaten. Bitte in Bambu Studio slicen und die geslicte Datei als 3MF exportieren.|No readable plate data. Slice in Bambu Studio and export the sliced 3MF file.",
+  planManual: "Zurück zur Grammeingabe|Back to manual entry",
+  planPlate: "Druckplatte|Build plate",
+  planDevice: "Drucker mit AMS|Printer with AMS",
+  planMatched: "Passende Spulen|Matching spools",
+  planAdvice:
+    "Vorschlag anhand der letzten Belegung. Plätze, Farbe und AMS-Eignung vor dem Laden prüfen. Es wird nichts umgebucht.|Based on the last known assignments. Check slots, colour and AMS compatibility before loading. No assignments are changed.",
+  planOffline:
+    "Kein AMS mit bekannten Plätzen. Die Vorschläge beziehen sich auf den Bestand. Bitte AMS-Eignung prüfen.|No known AMS slots. Suggestions use inventory only. Check AMS compatibility.",
+  planKeep: "Geladen lassen|Keep loaded",
+  planSwap: "Spule wechseln|Swap spool",
+  planLoad: "Einlegen|Load",
+  planNoSlot:
+    "Kein weiterer verfügbarer AMS-Platz|No additional AMS slot available",
+  planNear: "Ähnlicher Farbton, bitte prüfen|Similar shade, please verify",
+  planExact: "Gleicher Farbcode|Same colour code",
+  planMulti: "Mehrfarbige Spule prüfen|Check multicolour spool",
+  planNone:
+    "Keine weitere passende Spule mit 1,75 mm verfügbar.|No additional matching 1.75 mm spool available.",
+  planReading: "Lese Gewichtsangabe …|Reading weight …",
+  planRead:
+    "Gewicht übernommen. Bitte Material auswählen.|Weight imported. Please select the material.",
+  planError:
+    "Keine eindeutige Grammangabe gefunden. Bitte den Verbrauch pro Spule eingeben.|No unambiguous weight in grams found. Enter usage per spool.",
+  planInvalid:
+    "Bitte mehr als 0 bis 1.000.000 g mit maximal zwei Nachkommastellen eingeben.|Enter more than 0 and up to 1,000,000 g with up to two decimal places.",
+  planMore: "Weitere Spulen anzeigen|Show more spools",
+  planFit: "Spule mit genug Filament|spool with enough filament",
+  planFits: "Spulen mit genug Filament|spools with enough filament",
+  planNeed: "Bedarf inkl. Reserve|Required incl. reserve",
+  planReserve: "davon Reserve|reserve",
+  planLeft: "Nach dem Druck|After printing",
+  planNow: "vorhanden|available",
+  planMissing: "Es fehlen|Short by",
+  planDry: "Trocknung empfohlen|Drying recommended",
   spools: "Spulen|Spools",
   products: "Filamente|Filaments",
   brands: "Marken|Brands",
