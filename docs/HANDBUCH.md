@@ -8,7 +8,7 @@ Die Bilder zeigen die Demo-Instanz mit Simulator. Sie werden mit `e2e/quality.sp
 
 1. Weboberfläche öffnen. Beim ersten Aufruf ein Admin-Konto anlegen (Passwort mindestens zehn Zeichen).
 2. Unter **Marken** den Hersteller mit dem Leergewicht seiner Spulen anlegen.
-3. Unter **Filamente** Marke, Material, Variante, Farbname und Farbe als Hex-Wert erfassen. Unter **Weitere Angaben** lassen sich Preis, Mindestbestand, Shop-Link, Temperaturen und Trocknungswerte hinterlegen.
+3. Unter **Filamente** Marke, Material, Variante, Farbname und Farbe als Hex-Wert erfassen. Bei Bedarf **Mindestbestand (Spulen)** eintragen. Unter **Weitere Angaben** lassen sich Preis, Shop-Link, Temperaturen und Trocknungswerte hinterlegen.
 4. Unter **Lagerorte** Räume, Regale, Fächer oder Trockenboxen verschachteln.
 5. Unter **Spulen** mit **Spule anlegen** die erste Spule erfassen.
 
@@ -58,7 +58,9 @@ Zum Wiegen die Spule mit Leerspule auf die Waage legen und das **Bruttogewicht**
 
 ![Lagerorte](handbuch/locations.png)
 
-Ein Mindestbestand größer null setzt das Filament auf die Einkaufsliste, sobald weniger nutzbare Spulen vorhanden sind. Leere und archivierte Spulen zählen nicht.
+Unter **Einkaufsliste → Mindestbestand festlegen** ein Filament auswählen, die gewünschte Anzahl Spulen eintragen und speichern. Das geht mit Schreibrechten auch direkt im Filamentformular. Mit 0 schaltest du die Automatik für dieses Filament aus.
+
+Bei einem Mindestbestand von drei Spulen und einer nutzbaren Spule erscheinen automatisch zwei auf der Einkaufsliste. Sobald du neue Spulen einbuchst, sinkt die Fehlmenge. Bei drei Spulen verschwindet der automatische Eintrag. Angebrochene Spulen mit Restgewicht zählen mit, leere und archivierte Spulen bleiben unberücksichtigt.
 
 Unter **Einkaufsliste → Filament hinzufügen** kannst du mit Schreibrechten ein bereits angelegtes Filament auswählen und die gewünschte Anzahl zusätzlicher Spulen speichern. Das geht auch bei Mindestbestand null oder vollem Lager. Die Liste gilt für alle Nutzer.
 

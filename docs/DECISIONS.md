@@ -14,6 +14,7 @@
 ## Milestone 3
 
 - One minimum means one usable physical spool. Empty, archived and zero-weight spools do not count. Estimate remaining value using net weight and purchase price, falling back to product price.
+- The shopping list and filament editor share one minimum per product. A dedicated update from the list avoids resubmitting unrelated product fields. Recompute deficits from inventory so receiving stock clears automatic demand.
 - Default thresholds are 100 g, AMS humidity level 4 and 30 days since opening or drying. External notification channels are scheduled for milestone 5.
 - Spoolman import uses a downloaded API response. Inventory exports leave out device assignments, sessions and user accounts. For full recovery use an encrypted snapshot with the same application version and key.
 - Offline data storage requires an explicit per-browser choice because inventory and device data remain available without contacting the server. No login password or access code is cached.

@@ -17,26 +17,35 @@ export type Deficit = {
   url?: string;
 };
 
-type Option = { id: number; name: string; sku?: string };
+type Option = { id: number; name: string; sku?: string; minimum?: number };
 
-function ManualQuantity({
+function ShoppingQuantity({
   options,
   current,
+  minimum = false,
 }: {
   options: Option[];
   current?: number;
+  minimum?: boolean;
 }) {
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState("");
+  const product = options.find((p) => p.id === Number(selected));
   const mutation = useMutation({
     mutationFn: ({ id, quantity }: { id: number; quantity: number }) =>
       api(
-        "shopping/" + (options[0].sku ? "bambu/" + options[0].sku : id),
+        "shopping/" +
+          (options[0].sku ? "bambu/" + options[0].sku : id) +
+          (minimum ? "/minimum" : ""),
         "PUT",
         { quantity },
       ),
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["overview"] });
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["overview"] }),
+        minimum && client.invalidateQueries({ queryKey: ["inventory"] }),
+      ]);
       setOpen(false);
     },
   });
@@ -44,13 +53,18 @@ function ManualQuantity({
   return (
     <details
       open={open}
-      onToggle={(e) => setOpen(e.currentTarget.open)}
+      onToggle={(e) => {
+        setOpen(e.currentTarget.open);
+        if (!e.currentTarget.open) setSelected("");
+      }}
       className="w-full"
     >
       <summary>
-        {current
-          ? t("shoppingManualQty") + " · " + current + " · " + t("edit")
-          : "+ " + t("shoppingAdd")}
+        {minimum
+          ? t("setMinimum")
+          : current
+            ? t("shoppingManualQty") + " · " + current + " · " + t("edit")
+            : "+ " + t("shoppingAdd")}
       </summary>
       {open && (
         <form
@@ -67,30 +81,40 @@ function ManualQuantity({
           {!current && (
             <label>
               {t("singleProduct")}
-              <select name="product" required defaultValue="">
+              <select
+                name="product"
+                required
+                value={selected}
+                onChange={(e) => setSelected(e.target.value)}
+              >
                 <option value="" disabled>
                   —
                 </option>
                 {options.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
+                    {minimum && p.minimum
+                      ? " · " + t("minimum") + " " + p.minimum
+                      : ""}
                   </option>
                 ))}
               </select>
             </label>
           )}
           <label>
-            {t("shoppingExtra")}
+            {t(minimum ? "minimum" : "shoppingExtra")}
             <input
+              key={minimum ? selected : ""}
               name="quantity"
               type="number"
-              min={1}
+              disabled={minimum && !product}
+              min={minimum ? 0 : 1}
               max={100000}
               required
-              defaultValue={current ?? 1}
+              defaultValue={minimum ? (product?.minimum ?? 0) : (current ?? 1)}
             />
           </label>
-          <p>{t("shoppingHint")}</p>
+          <p>{t(minimum ? "minimumHint" : "shoppingHint")}</p>
           <div className="flex flex-wrap gap-2">
             <Button disabled={mutation.isPending}>{t("save")}</Button>
             {current && (
@@ -163,8 +187,11 @@ export function ShoppingList({
   const manualIds = new Set(items.filter((r) => r.manual).map((r) => r.id));
   const choices = write
     ? data.products
-        .filter((p) => !manualIds.has(Number(p.id)))
-        .map((p) => ({ id: Number(p.id), name: title(data, "products", p) }))
+        .map((p) => ({
+          id: Number(p.id),
+          name: title(data, "products", p),
+          minimum: Number(p.minimum ?? 0),
+        }))
         .sort((a, b) => a.name.localeCompare(b.name, locale))
     : [];
   const eur = new Intl.NumberFormat(locale, {
@@ -253,7 +280,12 @@ export function ShoppingList({
       )}
       {write &&
         (data.products.length ? (
-          <ManualQuantity options={choices} />
+          <>
+            <ShoppingQuantity options={choices} minimum />
+            <ShoppingQuantity
+              options={choices.filter((p) => !manualIds.has(p.id))}
+            />
+          </>
         ) : (
           <Link to="/products/new">{t("addproducts")}</Link>
         ))}
@@ -379,7 +411,7 @@ export function ShoppingList({
                   )}
                 </div>
                 {write && !!r.manual && (
-                  <ManualQuantity
+                  <ShoppingQuantity
                     key={r.manual}
                     options={[r]}
                     current={r.manual}
@@ -391,7 +423,6 @@ export function ShoppingList({
           <CopyList key={text} text={text} />
         </>
       )}
-      {!embedded && <p>{t("minimumHint")}</p>}
     </article>
   );
 }

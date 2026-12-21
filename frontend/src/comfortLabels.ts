@@ -29,7 +29,8 @@ export const comfortLabels = {
   noAlerts: "Keine Warnungen|No alerts",
   covered: "Alle Mindestbestände sind gedeckt.|All stock targets are met.",
   minimumHint:
-    "Mindestbestand und Shop-Link im Filamentformular unter „Weitere Angaben“ festlegen.|Set targets and shop URLs under More details in the filament form.",
+    "Fehlende Spulen erscheinen automatisch auf der Einkaufsliste. Angebrochene Spulen zählen mit. Mit 0 schaltest du den Mindestbestand aus.|Missing spools appear on the shopping list automatically. Partly used spools count towards stock. Set the minimum to 0 to turn it off.",
+  setMinimum: "Mindestbestand festlegen|Set minimum stock",
   shoppingAdd: "Filament hinzufügen|Add filament",
   shoppingExtra: "Zusätzliche Spulen|Extra spools",
   shoppingManualQty: "Manuell|Manual",

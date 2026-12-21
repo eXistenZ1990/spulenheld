@@ -72,6 +72,17 @@ def set_shopping(product_id: int, body: ShoppingQuantity, user: Editor, db: DB) 
         reports.changed()
 
 
+@router.put("/shopping/{product_id}/minimum", status_code=204)
+def set_minimum(product_id: int, body: ShoppingQuantity, user: Editor, db: DB) -> None:
+    with reports.lock:
+        product = db.get(m.Product, product_id)
+        if product is None:
+            raise HTTPException(404)
+        product.minimum = body.quantity
+        db.commit()
+        reports.changed()
+
+
 @router.get("/overview")
 def overview(user: Viewer, db: DB):
     return summarize(db, include_manual=True)

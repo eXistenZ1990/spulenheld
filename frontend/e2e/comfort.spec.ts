@@ -58,6 +58,22 @@ test("inventory, labels, warnings, backup restore and offline access", async ({
   await page.goto("/dashboard");
   await expect(page.getByText("Nachkaufen 2", { exact: false })).toBeVisible();
   const shopping = page.locator("#shopping");
+  for (const target of [1, 3]) {
+    await shopping.getByText("Mindestbestand festlegen").click();
+    await shopping.getByRole("combobox").selectOption("1");
+    const minimum = shopping.getByLabel("Mindestbestand (Spulen)", {
+      exact: true,
+    });
+    await expect(minimum).toHaveValue(target === 1 ? "3" : "1");
+    await minimum.fill(String(target));
+    await shopping.getByText("Speichern").click();
+    await expect(
+      shopping.getByText(
+        target === 1 ? "Alle Mindestbestände sind gedeckt." : "Nachkaufen 2",
+      ),
+    ).toBeVisible();
+    await expect(minimum).toBeHidden();
+  }
   await shopping.getByText("Filament hinzufügen").click();
   await shopping.getByRole("combobox").selectOption("1");
   await shopping.getByLabel("Zusätzliche Spulen").fill("3");

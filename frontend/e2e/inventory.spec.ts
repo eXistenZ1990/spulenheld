@@ -49,6 +49,10 @@ test("set up a fresh test installation, create and move a spool", async ({
   await page.getByLabel(/Marke/).selectOption({ index: 1 });
   await page.getByLabel("Name *", { exact: true }).fill("Basic");
   await page.getByLabel("Material").fill("PLA");
+  const minimum = page.getByLabel("Mindestbestand (Spulen)");
+  await expect(minimum).toBeVisible();
+  await expect(minimum).toHaveValue("0");
+  await minimum.fill("2");
   await save();
   await click("Lagerorte");
   await click("Lagerort anlegen");

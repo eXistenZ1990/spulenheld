@@ -266,12 +266,14 @@ export function Editor({
             }
             step={/(minimum|min|max|temp)$/.test(key) ? 1 : "any"}
             min={["initial", "density"].includes(key) ? 0.001 : 0}
+            max={key === "minimum" ? 100000 : undefined}
+            required={key === "minimum" || common.required}
           />
         )}
       </label>
     );
   }
-  const cutoff = k === "spools" ? 6 : k === "products" ? 8 : keys.length;
+  const cutoff = k === "spools" ? 6 : k === "products" ? 9 : keys.length;
   return (
     <>
       {k === "spools" && !row && (
@@ -316,6 +318,7 @@ export function Editor({
               </label>
             )}
           </div>
+          {k === "products" && <p>{t("minimumHint")}</p>}
           {keys.length > cutoff && (
             <details>
               <summary>{t("more")}</summary>

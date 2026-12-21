@@ -591,6 +591,36 @@ def test_a_spool_edit_without_tag_fields_keeps_the_learned_tags(client):
     assert cleared.json()["tag_uid"] == "04AABBCC"
 
 
+def test_minimum_stock(client):
+    prepare_stock(client)
+    path = "shopping/1/minimum"
+
+    def shopping():
+        return client.get("overview").json()["shopping"]
+
+    assert client.put(path, json={"quantity": 1}).status_code == 204
+    assert shopping() == []
+    assert (
+        client.put(
+            "spools/1",
+            json={"product_id": 1, "initial": 1000, "remaining": 0, "tare": 200},
+        ).status_code
+        == 200
+    )
+    assert shopping() == [{"id": 1, "stock": 0, "need": 1}]
+    assert client.post(
+        "spools",
+        json={"product_id": 1, "initial": 1000, "remaining": 1000, "tare": 200},
+    ).is_success
+    assert shopping() == []
+    client.put("shopping/1", json={"quantity": 2})
+    assert client.put(path, json={"quantity": 3}).status_code == 204
+    assert shopping() == [{"id": 1, "stock": 1, "need": 4, "manual": 2, "minimum": 3}]
+    assert client.put(path, json={"quantity": 0}).status_code == 204
+    assert shopping() == [{"id": 1, "stock": 1, "need": 2, "manual": 2, "minimum": 0}]
+    assert client.put(path, json={"quantity": -1}).status_code == 422
+
+
 def test_manual_shopping(client):
     prepare_stock(client)
     path = "shopping/1"
