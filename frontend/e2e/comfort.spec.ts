@@ -57,6 +57,21 @@ test("inventory, labels, warnings, backup restore and offline access", async ({
   }
   await page.goto("/dashboard");
   await expect(page.getByText("Nachkaufen 2", { exact: false })).toBeVisible();
+  const shopping = page.locator("#shopping");
+  await shopping.getByText("Filament hinzufügen").click();
+  await shopping.getByRole("combobox").selectOption("1");
+  await shopping.getByLabel("Zusätzliche Spulen").fill("3");
+  await shopping.getByText("Speichern").click();
+  await expect(shopping.getByText("Nachkaufen 5")).toBeVisible();
+  await page.reload();
+  await expect(shopping.getByText("Automatisch 2 · Manuell 3")).toBeVisible();
+  await shopping.getByText(/Bearbeiten/).click();
+  await shopping.getByLabel("Zusätzliche Spulen").fill("1");
+  await shopping.getByText("Speichern").click();
+  await expect(shopping.getByText("Nachkaufen 3")).toBeVisible();
+  await shopping.getByText(/Bearbeiten/).click();
+  await shopping.getByText("Manuelle Menge entfernen").click();
+  await expect(shopping.getByText("Nachkaufen 2")).toBeVisible();
   await expect(page.getByText(/S-0001 · Fast leer/)).toBeVisible();
   await expect(page.getByText(/Trocknung prüfen/)).toBeVisible();
   await page.screenshot({

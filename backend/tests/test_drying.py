@@ -304,7 +304,7 @@ def test_backups_keep_dryings_but_not_the_clock(client):  # noqa: F811
     exposed(sid, 30.0)
     obj, response = roundtrip(client, lambda obj: None)
     assert response.status_code == 200
-    assert obj["version"] == 4 and "drying_clock" not in obj["tables"]
+    assert obj["version"] == 6 and "drying_clock" not in obj["tables"]
     assert client.get(f"spools/{sid}/dryings").json()[0]["hours"] == 3
     assert client.get("drying-limits").json() == [{"material": "PLA", "days": 7}]
     assert client.get(f"spools/{sid}").json()["exposed_days"] == 1.2

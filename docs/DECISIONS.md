@@ -245,3 +245,17 @@ Preserve the PNG alpha channel in the web and Android interfaces. Let the card s
 - Use the same slice_info.config fields as the printer-side usage reader. Select one plate explicitly and treat filament IDs as slicer identifiers independent of physical AMS slots.
 - Optimize across colors to avoid double allocation. RGB distance is a heuristic. Label substitutions and multicolour products, and leave physical compatibility checks and all loading decisions to the operator.
 - Exclude spools assigned outside the selected printer's AMS. Use inventory alone if there are no AMS slots. Never send commands, reserve inventory or modify assignments from the planner.
+
+## Shopping list estimates
+
+Use the product price per spool for replenishment estimates. A missing price leaves that line out of the subtotal, while a zero price counts as known. Hide the subtotal when all prices are missing. Prioritize depleted products, then larger deficits. Copying the list leaves stock and targets unchanged.
+
+Manual shopping quantities are shared, additive and persistent. Receiving a spool cannot reliably identify which purchase it fulfills, so only an explicit edit clears the extra quantity. Keeping this field outside the product edit schema preserves it across ordinary product edits and prevents accidental duplication.
+
+## EU filament offers
+
+Use fixed public German Bambu pages as a replaceable source. Keep SKUs as strings, euro prices as rounded integer cents and inventory values separate. Match only unambiguous variants, with an explicit opt-out and manual override. Group available rolls only when the shop supplies both a common campaign ID and variant-level tier prices. Show basket estimates and the net cost of reaching the next tier without buying anything. Discard stale prices from calculations and alerts. The restock alert window lasts 24 hours after an observed transition. Keep shared watches by shop SKU so changes to inventory or shopping quantities cannot move or cancel them. When combining older watches for a single SKU, retain the highest target and any restock request. Preserve local history independently of inventory backups. Load photos lazily by variant through the backend to avoid sending browser data to the shop. Prefer the product photo, then the variant color sample. Keep names and prices usable if neither loads.
+
+## Shopping-only variants
+
+Adding an unfamiliar Bambu variant from a card must not create a product or stock. Keep an independent SKU entry if the product match is ambiguous or missing. Prioritize an existing independent entry if a matching inventory product appears later. Store its description so that a discontinued item remains recognizable and removable. The stepper preserves automatic deficits. Shopping-only entries do not trigger low-stock notifications.

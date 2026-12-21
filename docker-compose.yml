@@ -7,6 +7,7 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:-sqlite:////data/spulenheld.db}
       COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      BAMBU_SHOP: ${BAMBU_SHOP:-1}
       BACKUP_HOURS: ${BACKUP_HOURS:-24}
       BACKUP_KEEP: ${BACKUP_KEEP:-14}
       PUBLIC_URL: ${PUBLIC_URL:-}

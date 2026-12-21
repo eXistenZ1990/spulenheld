@@ -1,0 +1,328 @@
+.offers {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.offers .panel {
+  padding: 18px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.offers article {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.offers article details {
+  margin-top: auto;
+}
+.offers summary {
+  font-weight: 650;
+}
+.offers details[open] > summary,
+.offers details > label {
+  margin-bottom: 12px;
+}
+.offers .offer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+}
+.offers .tier {
+  font-size: 0.82rem;
+  background: var(--soft);
+  padding: 5px 9px;
+  border-radius: 8px;
+}
+.offers input[type="checkbox"] {
+  width: auto;
+  min-height: auto;
+}
+.offers select {
+  max-width: 100%;
+  min-width: 0;
+}
+.offers a,
+.offers summary {
+  color: var(--accent);
+}
+.offers small {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 0.9rem;
+}
+.offers .offer-product {
+  display: block;
+  color: var(--text);
+}
+.offer-photo {
+  display: grid;
+  place-items: center;
+  margin: -18px -18px 14px;
+  height: clamp(165px, 18vw, 215px);
+  background: #f1f1f1;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+}
+.offer-photo img {
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  object-fit: contain;
+  transition: transform 180ms ease;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .offer-product:hover img {
+    transform: scale(1.05);
+  }
+}
+.offer-product:is(:hover, :focus-visible) h2,
+.offer-product h2 svg {
+  color: var(--accent);
+}
+.offer-product h2 {
+  font-size: 1.12rem;
+  line-height: 1.3;
+  margin: 6px 0 3px;
+}
+.offer-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+.offer-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.offer-meta span::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.offer-meta .in-stock::before {
+  background: #35b98e;
+}
+.offer-product p {
+  font-size: 0.87rem;
+}
+.offer-tiers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr));
+  gap: 6px;
+}
+.offers .tier {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+  padding: 6px;
+}
+.offers .tier small {
+  font-size: 0.75rem;
+}
+.offers .offer-card details {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  font-size: 0.82rem;
+}
+.offers label:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.shopping-page {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.basket-head,
+.basket-head h1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.basket-head {
+  justify-content: space-between;
+}
+.basket-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(310px, 32%);
+  gap: 18px;
+  align-items: start;
+}
+.basket-side {
+  grid-column: 2;
+  grid-row: 1;
+  position: sticky;
+  top: 14px;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.basket-side .panel {
+  padding: 16px;
+}
+.basket-side .line {
+  font-size: 0.85rem;
+}
+.basket-side .line > div:first-of-type {
+  flex-basis: 120px;
+}
+.basket-side .basket-line-total {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.basket-side .basket-line-total a {
+  display: inline-flex;
+}
+.basket-side #shopping > div:has(> strong):has(> p) {
+  order: 1;
+}
+.basket-photo {
+  width: 60px;
+  height: 60px;
+  background: #f1f1f1;
+  border-radius: 12px;
+  object-fit: contain;
+}
+.basket-actions {
+  margin-top: auto;
+  font-size: 0.88rem;
+}
+.offers .basket-actions + details {
+  margin-top: 0;
+}
+.basket-toggle {
+  display: none;
+  font-weight: 650;
+  color: var(--accent);
+}
+.basket-layout .offers {
+  grid-column: 1;
+  grid-row: 1;
+}
+.basket-layout .offers .panel:not(.offer-card) {
+  padding: 12px 14px;
+}
+.basket-layout .offers .offer-grid:first-child {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.basket-layout .offers .offer-grid input {
+  min-width: 0;
+}
+@media (max-width: 1150px) {
+  .basket-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .basket-side {
+    grid-column: 1;
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .basket-side[data-open="false"] {
+    display: none;
+  }
+  .basket-layout .offers {
+    grid-row: auto;
+  }
+  .basket-head > b {
+    display: none;
+  }
+  .basket-toggle {
+    display: block;
+  }
+  .basket-head {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--bg);
+    padding: 10px 0;
+  }
+}
+@media (max-width: 540px) {
+  .basket-head h1 {
+    font-size: 1.25rem;
+    gap: 5px;
+  }
+  .basket-head {
+    gap: 5px;
+  }
+  .basket-toggle {
+    font-size: 0.84rem;
+  }
+  .basket-layout .offers .offer-grid:first-child {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.offer-card {
+  position: relative;
+}
+.price-bell {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 2px 8px #0002;
+  border: 1px solid var(--line);
+}
+.offer-card > .price-bell {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
+}
+.offer-card:has(.price-bell):not(:has(.offer-photo)) .offer-meta {
+  padding-right: 48px;
+}
+.price-bell[data-active="true"],
+.price-bell:hover {
+  background: var(--orange);
+  color: var(--on-orange);
+}
+.watch-dialog {
+  margin: auto;
+  background: var(--panel);
+  color: var(--text);
+  padding: 22px;
+  border-radius: 20px;
+  width: min(420px, 92vw);
+  max-height: 90dvh;
+  overflow: auto;
+}
+.watch-dialog::backdrop {
+  background: #0009;
+}
+.shop-assignment {
+  border-block: 1px solid var(--line);
+  padding: 14px 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.shop-assignment summary {
+  font-weight: 650;
+  color: var(--accent);
+}
+.shop-assignment p {
+  margin: 10px 0;
+}
+.shop-assignment select {
+  width: 100%;
+  min-width: 0;
+}

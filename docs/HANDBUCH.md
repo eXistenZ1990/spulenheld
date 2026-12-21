@@ -60,6 +60,31 @@ Zum Wiegen die Spule mit Leerspule auf die Waage legen und das **Bruttogewicht**
 
 Ein Mindestbestand größer null setzt das Filament auf die Einkaufsliste, sobald weniger nutzbare Spulen vorhanden sind. Leere und archivierte Spulen zählen nicht.
 
+Unter **Einkaufsliste → Filament hinzufügen** kannst du mit Schreibrechten ein bereits angelegtes Filament auswählen und die gewünschte Anzahl zusätzlicher Spulen speichern. Das geht auch bei Mindestbestand null oder vollem Lager. Die Liste gilt für alle Nutzer.
+
+Fehlen zum Beispiel zwei Spulen bis zum Mindestbestand und du fügst eine manuell hinzu, stehen drei auf der Liste. Neue Spulen im Lager verringern nur den automatischen Bedarf. Unter **Manuell → Bearbeiten** kannst du die zusätzliche Menge ändern oder nach dem Einkauf mit **Manuelle Menge entfernen** löschen.
+
+In der **Einkaufsliste** stehen Filamente ohne Vorrat zuerst. Innerhalb jeder Gruppe steht der größte Nachkaufbedarf oben. Die Liste zeigt die insgesamt fehlenden Spulen und schätzt die Kosten anhand der im Filament hinterlegten Preise. Fehlen Preise, umfasst die **Teilsumme** nur Positionen mit bekanntem Preis. Versandkosten sind nicht enthalten.
+
+Mit **Liste kopieren** übernimmst du Mengen, Filamente, Kosten und vorhandene Shop-Links in die Zwischenablage. Falls der Browser das blockiert, kannst du den Text direkt im eingeblendeten Feld kopieren.
+
+### Bambu-Angebote
+
+Wähle links **Einkaufsliste** oder auf dem Handy unten **Einkauf**. Unter **Bambu-Filamente** kannst du mit Schreibrechten direkt auf der Kachel **Auf die Einkaufsliste** wählen. Mit **+** und **−** änderst du die manuelle Menge. Die Zahl auf der Kachel enthält auch den automatischen Bedarf. Auf dem Handy öffnest du die Liste mit **Liste anzeigen**.
+
+Bei eindeutiger Zuordnung erhöht sich die manuelle Menge des Filaments. Auch ohne Zuordnung kannst du eine Variante vormerken. Sie erscheint nur auf der Einkaufsliste, ohne einen Filament- oder Spuleneintrag im Bestand anzulegen. Zum Entfernen reduzierst du die manuelle Menge auf null.
+
+Die Seite zeigt die erfassten Einzelvarianten der deutschen Bambu-Filamentaktion. Auf den Kacheln siehst du das Produktfoto oder, falls verfügbar, ein Farbmuster. Ein Klick auf das Bild öffnet die Variante im Shop. Vergleiche zur Sicherheit auch die Farbnummer, da Bildschirmfarben vom gedruckten Material abweichen können. Suche nach Material, Farbname oder Farbnummer und filtere nach Produktreihe, Nachfüllung, Spule, Lieferbarkeit, Mengenrabatt oder Preisrückgang. „Im Spulenbestand erfasst“ berücksichtigt auch leere und archivierte Spulen. Der Filter „Auf der Einkaufsliste“ zeigt auch direkt vorgemerkte Shopvarianten.
+
+Ein eindeutiger Bambu-Shop-Link mit Varianten-ID oder eine eindeutige Kombination aus Bambu-Marke, Produktreihe und Farbe bzw. Farbnummer verknüpft ein Filament automatisch. Falls du die Zuordnung ändern möchtest, öffne unter **Filamente** das gewünschte Filament und klappe **Bambu-Shop zuordnen** auf. Prüfe insbesondere Spulentyp, Farbe und Gewicht. Mit Schreibrechten kannst du die Variante festlegen, die automatische Zuordnung wiederherstellen oder „Keine Zuordnung“ wählen.
+
+Klicke für einen Preisalarm auf die **Glocke** in der Bambu-Kachel. Gib deinen Wunschpreis pro Rolle ein oder aktiviere die Meldung bei erneuter Lieferbarkeit und speichere. Eine orange Glocke zeigt einen aktiven Alarm. Über dieselbe Glocke kannst du ihn ändern oder löschen. Mit dem Filter **Mit Preisalarm** findest du beobachtete Varianten. Die Alarme gelten für alle Nutzer und bleiben erhalten, wenn du eine Einkaufsposition entfernst oder die Zuordnung eines Filaments änderst. Die Meldungen gehen über die eingerichteten Benachrichtigungskanäle an deren Empfänger. Der Wunschpreis bezieht sich auf den lieferbaren Einzelartikel vor Mengenrabatt.
+
+Die Einkaufsliste zählt verfügbare Varianten derselben Aktion zusammen. Sie zeigt den geschätzten Staffelpreis, die Ersparnis gegenüber Einzelrollen und ein Rechenbeispiel für die nächste Staffel mit der dort günstigsten bereits gelisteten Variante. Ein Plus bedeutet Mehrkosten, ein Minus eine günstigere Gesamtbestellung. Es werden keine Rollen automatisch hinzugefügt oder bestellt. Versand, Gutscheine, Geschenke und persönliche Rabatte sind nicht eingerechnet. Prüfe den Endpreis im Warenkorb.
+
+Spulenheld aktualisiert die öffentlichen Shopdaten alle sechs Stunden. Der Preisverlauf über 30, 90 oder 365 Tage beginnt mit der ersten lokalen Erfassung. Bei fehlenden, veralteten oder ausverkauften Angeboten verwendet die Einkaufsliste den hinterlegten Filamentpreis. Der Shop überschreibt weder Einkaufspreise noch Bestandswerte. In der Compose-Konfiguration deaktiviert `BAMBU_SHOP=0` den Abruf und die Shopalarme. Die Zuordnungen und Alarme sind Teil der Sicherung. Der lokale Shop-Cache einschließlich Preisverlauf bleibt auf der jeweiligen Installation.
+
+
 ## Trocknung
 
 Die Spulendetails zeigen unter **Trockengänge**, wie lange eine geöffnete Spule schon an der Luft liegt und wie lange ihr Material dort liegen darf, etwa „12 / 30 Tage an der Luft“. Verschlossene Spulen zählen erst ab dem Öffnen.

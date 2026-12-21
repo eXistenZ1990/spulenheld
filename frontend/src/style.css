@@ -507,7 +507,7 @@ main a:hover .summary {
   }
   nav {
     display: grid;
-    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-columns: repeat(9, minmax(0, 1fr));
   }
   nav a {
     min-width: 0;
@@ -517,7 +517,7 @@ main a:hover .summary {
   }
   nav a::after {
     content: attr(data-short);
-    font-size: clamp(0.53rem, 2.4vw, 0.71rem);
+    font-size: clamp(0.49rem, 2.1vw, 0.71rem);
     margin-top: 5px;
   }
   nav a svg {

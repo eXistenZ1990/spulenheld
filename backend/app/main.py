@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from . import (
     auth,
     backups,
+    bambu,
     barcodes,
     catalog,
     catalogsync,
@@ -26,6 +27,7 @@ from . import (
     external,
     homeassistant,
     notify,
+    offers,
     overview,
     printercatalog,
     printers,
@@ -44,6 +46,8 @@ from .transport import lifespan
 async def startup(app):
     stop = threading.Event()
     async with lifespan(app):
+        if os.getenv("BAMBU_SHOP") == "1":
+            threading.Thread(target=bambu.loop, args=(stop,), daemon=True).start()
         if backups.interval():
             threading.Thread(
                 target=backups.scheduled, args=(stop,), daemon=True
@@ -282,7 +286,7 @@ def events(item_id: int, user: Viewer, db: DB):
     )
 
 
-for module in (overview, transfer, backups, drying):
+for module in (overview, transfer, backups, drying, offers):
     app.include_router(module.router, prefix="/api/v1")
 app.include_router(printers.router, prefix="/api/v1")
 app.include_router(cloudaccounts.router, prefix="/api/v1")

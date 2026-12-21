@@ -60,6 +60,29 @@ class Brand(Entity):
     tare: M[float]
 
 
+class ShopWatch(Entity):
+    __tablename__ = "shop_watches"
+    sku: M[str] = col(unique=True)
+    name: M[str]
+    target: M[int | None]
+    restock: M[bool]
+
+
+class ShopItem(Entity):
+    __tablename__ = "shop_items"
+    sku: M[str] = col(unique=True)
+    name: M[str]
+    url: M[str]
+    quantity: M[int]
+
+
+class ShopCache(Entity):
+    __tablename__ = "shop_cache"
+    offers: M[dict] = col(JSON)
+    checked: M[datetime]
+    errors: M[int]
+
+
 class Product(Entity):
     __tablename__ = "products"
     brand_id: M[int] = col(ForeignKey("brands.id"))
@@ -80,6 +103,8 @@ class Product(Entity):
     price: M[float | None]
     notes: M[str]
     image_url: M[str]
+    bambu_sku: M[str | None]
+    shopping_extra: M[int] = col(server_default="0")
     minimum: M[int] = col(server_default="0")
     shop: M[str] = col(server_default="")
     # Manufacturer EAN/UPC codes; one physical product may carry several (spool sizes).

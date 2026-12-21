@@ -1,8 +1,9 @@
+import { useShop } from "./shop";
+import { ShoppingList, type Deficit } from "./ShoppingList";
 import { PrintPlanner } from "./PrintPlanner";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import {
-  ShoppingBasket,
   TriangleAlert,
   CircleCheck,
   Plus,
@@ -11,9 +12,8 @@ import {
   Coins,
   Activity,
   Printer,
-  ArrowUpRight,
 } from "lucide-react";
-import { api, date, grams, t, lookup, title, type Inventory } from "./data";
+import { api, date, grams, t, lookup, type Inventory } from "./data";
 import { query, unitName, type Maintenance } from "./Printers";
 import { Button } from "./ui/button";
 import { needText, type CheckItem } from "./FilamentCheck";
@@ -51,7 +51,7 @@ type Overview = {
   low: number[];
   dry: number[];
   exposure?: { id: number; exposed_days: number; dry_limit_days: number }[];
-  shopping: { id: number; stock: number; need: number }[];
+  shopping: Deficit[];
   short?: ShortJob[];
   review?: { id: number; name: string; printer_id: number; printer: string }[];
   events: Entry[];
@@ -209,6 +209,7 @@ export function Dashboard({
   admin: boolean;
   write: boolean;
 }) {
+  const shop = useShop();
   const info = useQuery<Overview>({
     queryKey: ["overview"],
     queryFn: () => api("overview"),
@@ -234,12 +235,15 @@ export function Dashboard({
   const short = o.short ?? [];
   const review = o.review ?? [];
   const due = o.maintenance?.filter((item) => item.due) ?? [];
+  const belowMinimum = o.shopping.filter(
+    (item) => item.need > (item.manual ?? 0),
+  ).length;
   const alerts =
     due.length +
     o.low.length +
     o.dry.length +
     wet.length +
-    o.shopping.length +
+    belowMinimum +
     short.length +
     review.length;
   return (
@@ -423,52 +427,24 @@ export function Dashboard({
               </b>
             </Link>
           ))}
-          {!!o.shopping.length && (
-            <a href="#shopping" className="line">
+          {!!belowMinimum && (
+            <Link to="/shopping" className="line">
               {t("minimum")} ↓
               <b>
-                {o.shopping.length}{" "}
-                {t(o.shopping.length === 1 ? "singleProduct" : "products")}
+                {belowMinimum}{" "}
+                {t(belowMinimum === 1 ? "singleProduct" : "products")}
               </b>
-            </a>
+            </Link>
           )}
           {admin && <Rules limits={o.limits} />}
           {admin && <DryingLimits />}
         </article>
-        <article className="panel" id="shopping">
-          <h2>
-            <ShoppingBasket />
-            {t("shopping")}
-          </h2>
-          {!o.shopping.length && <p>{t("covered")}</p>}
-          {o.shopping.map((item) => {
-            const p = lookup(data, "products", item.id);
-            return (
-              p && (
-                <div className="line" key={item.id}>
-                  <Link to={"/products/" + p.id}>
-                    <b>{title(data, "products", p)}</b>
-                    <p>
-                      {item.stock} / {p.minimum} · {t("buy")} {item.need}
-                    </p>
-                  </Link>
-                  {p.shop && (
-                    <a
-                      className="inline-flex gap-1"
-                      href={String(p.shop)}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {t("shop")}
-                      <ArrowUpRight size={17} />
-                    </a>
-                  )}
-                </div>
-              )
-            );
-          })}
-          <p>{t("minimumHint")}</p>
-        </article>
+        <ShoppingList
+          data={data}
+          items={o.shopping}
+          write={write}
+          shop={shop.data}
+        />
         <article className="panel">
           <h2>
             <Printer />

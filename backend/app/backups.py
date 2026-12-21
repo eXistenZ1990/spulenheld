@@ -60,6 +60,7 @@ def encode(value):
 
 # The catalogs mirror public data and are downloaded again.
 MIRRORED = (
+    "shop_cache",
     "catalog",
     "catalog_sources",
     "printer_catalog",
@@ -72,12 +73,19 @@ MIRRORED = (
 # restoring it would empty that table.
 SERVICES = frozenset({"printer_services"})
 DRYING = frozenset({"dryings", "drying_limits"})
+WATCHES = frozenset({"shop_watches"})
+SHOP_ITEMS = frozenset({"shop_items"}) | WATCHES
 LATER = {
-    1: frozenset({"channels", "cloud_accounts", "jobs", "notices"}) | DRYING | SERVICES,
-    2: DRYING | SERVICES,
-    3: SERVICES,
+    1: frozenset({"channels", "cloud_accounts", "jobs", "notices"})
+    | DRYING
+    | SERVICES
+    | SHOP_ITEMS,
+    2: DRYING | SERVICES | SHOP_ITEMS,
+    3: SERVICES | SHOP_ITEMS,
+    4: SHOP_ITEMS,
+    5: WATCHES,
 }
-VERSION = 4
+VERSION = 6
 # Not backed up: logins, and the sampling clock, which restarts after a restore.
 SKIPPED = ("credentials", "drying_clock", "id_floors")
 
@@ -213,6 +221,29 @@ def insert(db, table, rows) -> None:
         db.execute(table.insert(), group)
 
 
+def upgrade_watches(tables):
+    """Fold legacy product alerts into one shared watch per variant."""
+    watches: dict[str, dict] = {}
+    for row in tables["products"]:
+        target = row.pop("bambu_target", None)
+        restock = row.pop("bambu_restock", False)
+        sku = row.get("bambu_sku")
+        if sku and (target or restock):
+            watch = watches.setdefault(
+                sku,
+                {
+                    "id": len(watches) + 1,
+                    "sku": sku,
+                    "name": row["name"],
+                    "target": None,
+                    "restock": False,
+                },
+            )
+            watch["restock"] |= restock
+            watch["target"] = max(target or 0, watch["target"] or 0) or None
+    tables.setdefault("shop_watches", list(watches.values()))
+
+
 def restore_data(db, raw):
     with lock, reports.lock:
         directory()
@@ -224,6 +255,8 @@ def restore_data(db, raw):
             with ZipFile(BytesIO(cipher().decrypt(raw))) as archive:
                 obj = json.loads(archive.read("database.json"))
                 check(obj)
+                if obj["version"] < 6:
+                    upgrade_watches(obj["tables"])
                 # Backups made before job addresses were recorded only have
                 # the printer's address at the time of the backup.
                 hosts = {

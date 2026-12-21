@@ -16,7 +16,7 @@ from sqlalchemy import select
 
 from . import drying, reports
 from . import models as m
-from .auth import DB, Viewer
+from .auth import DB, Editor, Viewer
 from .maintenance import maintenance
 from .printers import admin
 from .schemas import Input
@@ -57,12 +57,27 @@ def limits(body: Thresholds, user: Viewer, db: DB):
     return body
 
 
+class ShoppingQuantity(Input):
+    quantity: int = Field(strict=True, ge=0, le=100000)
+
+
+@router.put("/shopping/{product_id}", status_code=204)
+def set_shopping(product_id: int, body: ShoppingQuantity, user: Editor, db: DB) -> None:
+    with reports.lock:
+        product = db.get(m.Product, product_id)
+        if product is None:
+            raise HTTPException(404)
+        product.shopping_extra = body.quantity
+        db.commit()
+        reports.changed()
+
+
 @router.get("/overview")
 def overview(user: Viewer, db: DB):
-    return summarize(db)
+    return summarize(db, include_manual=True)
 
 
-def summarize(db):
+def summarize(db, *, include_manual=False):
     rules = db.get(m.Limits, 1) or Thresholds()
     items = {p.id: p for p in db.scalars(select(m.Product))}
     stock: Counter[int] = Counter()
@@ -94,11 +109,30 @@ def summarize(db):
         if info["dry_due"]:
             dry.append(spool.id)
             exposure.append({"id": spool.id, **info})
-    shopping = [
-        {"id": p.id, "stock": stock[p.id], "need": p.minimum - stock[p.id]}
-        for p in items.values()
-        if stock[p.id] < p.minimum
-    ]
+    # Notifications and Home Assistant track automatic deficits only.
+    shopping: list[dict] = []
+    for p in items.values():
+        deficit = max(0, p.minimum - stock[p.id])
+        extra = p.shopping_extra if include_manual else 0
+        if deficit or extra:
+            item = {"id": p.id, "stock": stock[p.id], "need": deficit + extra}
+            if extra:
+                item.update(manual=extra, minimum=p.minimum)
+            shopping.append(item)
+    if include_manual:
+        # Negative keys distinguish shopping-only rows from product IDs.
+        for entry in db.scalars(select(m.ShopItem)):
+            shopping.append(
+                {
+                    "id": -entry.id,
+                    "sku": entry.sku,
+                    "name": entry.name,
+                    "url": entry.url,
+                    "stock": 0,
+                    "need": entry.quantity,
+                    "manual": entry.quantity,
+                }
+            )
     events = list(db.scalars(select(m.Event).order_by(m.Event.id.desc()).limit(10)))
     short = short_jobs(db)
     review = [

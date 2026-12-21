@@ -589,3 +589,81 @@ def test_a_spool_edit_without_tag_fields_keeps_the_learned_tags(client):
     cleared = client.put("spools/1", json=dict(spool, tray_uuid=None))
     assert cleared.json()["tray_uuid"] is None
     assert cleared.json()["tag_uid"] == "04AABBCC"
+
+
+def test_manual_shopping(client):
+    prepare_stock(client)
+    path = "shopping/1"
+
+    def shopping():
+        return client.get("overview").json()["shopping"]
+
+    assert client.put(path, json={"quantity": 2}).status_code == 204
+    assert shopping() == [{"id": 1, "stock": 1, "need": 3, "manual": 2, "minimum": 2}]
+    product = {
+        "name": "Basic",
+        "brand_id": 1,
+        "material": "PLA",
+        "minimum": 0,
+        "colors": ["#ffffff"],
+    }
+    assert client.put("products/1", json=product).status_code == 200
+    assert shopping() == [{"id": 1, "stock": 1, "need": 2, "manual": 2, "minimum": 0}]
+    for invalid in (-1, 1.5, 100001):
+        assert client.put(path, json={"quantity": invalid}).status_code == 422
+    assert client.put("shopping/999", json={"quantity": 1}).status_code == 404
+    assert client.put(path, json={"quantity": 0}).status_code == 204
+    assert shopping() == []
+    reader = dict(admin, username="viewer")
+    client.post("users", json=dict(reader, role="reader"))
+    client.post("login", json=reader)
+    assert client.put(path, json={"quantity": 1}).status_code == 403
+
+
+def test_shopping_only_variant(client, monkeypatch):
+    from app import offers
+
+    url = "https://eu.store.bambulab.com/de/products/pla-basic-filament?id=12345"
+    monkeypatch.setattr(
+        offers, "live", lambda cache: {"12345": {"name": "Basic", "url": url}}
+    )
+    path = "shopping/bambu/12345"
+    assert client.put("shopping/bambu/99999", json={"quantity": 1}).status_code == 404
+    for qty in [1, 3]:
+        assert client.put(path, json={"quantity": qty}).status_code == 204
+        items = client.get("overview").json()["shopping"]
+        assert (
+            len(items) == 1 and items[0]["sku"] == "12345" and items[0]["need"] == qty
+        )
+    assert not client.get("products").json()
+    monkeypatch.setattr(offers, "live", lambda cache: {})
+    assert client.get("overview").json()["shopping"][0]["name"] == "Basic"
+    assert client.put(path, json={"quantity": 0}).status_code == 204
+    assert not client.get("overview").json()["shopping"]
+    reader = dict(admin, username="viewer")
+    client.post("users", json=dict(reader, role="reader"))
+    client.post("login", json=reader)
+    assert client.put(path, json={"quantity": 1}).status_code == 403
+
+
+def test_variant_watch_without_inventory(client, monkeypatch):
+    from app import offers
+
+    monkeypatch.setattr(offers, "live", lambda cache: {"12345": {"name": "Green"}})
+    path = "offers/12345/watch"
+    assert client.put(path, json={"target": 0}).status_code == 422
+    assert client.put("offers/99999/watch", json={"target": 1000}).status_code == 404
+    assert client.put(path, json={"target": 1500, "restock": True}).status_code == 204
+    assert client.get("offers").json()["watches"]["12345"]["target"] == 1500
+    assert not client.get("products").json()
+    assert not client.get("overview").json()["shopping"]
+    assert client.put(path, json={"restock": True}).status_code == 204
+    assert client.get("offers").json()["watches"]["12345"]["target"] is None
+    reader = dict(admin, username="viewer")
+    client.post("users", json=dict(reader, role="reader"))
+    client.post("login", json=reader)
+    assert client.put(path, json={}).status_code == 403
+    client.post("login", json=admin)
+    monkeypatch.setattr(offers, "live", lambda cache: {})
+    assert client.put(path, json={}).status_code == 204
+    assert not client.get("offers").json()["watches"]

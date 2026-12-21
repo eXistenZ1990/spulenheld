@@ -67,6 +67,7 @@ import { Labels, Scanner, Tools } from "./Tools";
 import {
   Printer,
   LayoutDashboard,
+  ShoppingBasket,
   Eye,
   EyeOff,
   UserRound,
@@ -79,6 +80,8 @@ import {
 } from "lucide-react";
 import { Printers, useLive, Position } from "./Printers";
 import { signedIn, type SessionUser } from "./session";
+import { BambuAssignment } from "./ShopControls";
+import { Offers } from "./Offers";
 import { Costs } from "./Costs";
 
 const icons = {
@@ -520,6 +523,9 @@ function Page({
               {k === "spools" && (
                 <DryingPanel data={data} spool={row} write={write} />
               )}
+              {k === "products" && (
+                <BambuAssignment id={Number(row.id)} write={write} />
+              )}
               {k === "spools" && <History id={Number(row.id)} />}
               {del.error && del.variables === id && (
                 <p role="alert">{del.error.message}</p>
@@ -818,6 +824,10 @@ function App() {
             <Printer size={21} />
             {t("printers")}
           </NavLink>
+          <NavLink to="/shopping" data-short={t("shortShopping")}>
+            <ShoppingBasket size={21} />
+            {t("shopping")}
+          </NavLink>
           <NavLink to="/costs" data-short={t("costs")}>
             <ChartLine size={21} />
             {t("costs")}
@@ -876,6 +886,18 @@ function App() {
                     admin={role === "admin"}
                     write={role !== "reader"}
                   />
+                }
+              />
+              <Route
+                path="/offers"
+                element={
+                  <Navigate to={"/shopping" + location.search} replace />
+                }
+              />
+              <Route
+                path="/shopping"
+                element={
+                  <Offers data={inventory.data} write={role !== "reader"} />
                 }
               />
               <Route

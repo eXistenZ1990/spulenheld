@@ -1,3 +1,4 @@
+import { offerLabels } from "./offerLabels";
 import { comfortLabels } from "./comfortLabels";
 import { cloudLabels } from "./cloudLabels";
 import { catalogLabels } from "./catalogLabels";
@@ -29,6 +30,7 @@ export const numeric =
   );
 const labels: Record<string, string> = {
   ...comfortLabels,
+  ...offerLabels,
   ...cloudLabels,
   ...catalogLabels,
   ...printerCatalogLabels,

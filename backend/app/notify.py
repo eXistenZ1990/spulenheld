@@ -118,7 +118,9 @@ def alerts(db) -> dict[str, str]:
             return f"#{sid}"
         return f"S-{sid:04} {describe(products[spool.product_id])}"
 
-    out = {}
+    from .offers import shop_alerts
+
+    out = shop_alerts(db, os.getenv("NOTIFY_LANGUAGE") == "en")
     for printer in data["maintenance"]:
         if printer["due"]:
             out[f"maintenance:{printer['id']}"] = w["maintenance"].format(
