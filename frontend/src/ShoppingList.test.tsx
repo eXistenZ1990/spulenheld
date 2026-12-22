@@ -65,3 +65,25 @@ it("shows manual demand above the target without offering readers edits", () => 
   expect(screen.queryByText(/Bearbeiten/)).toBeNull();
   expect(screen.queryByText(/Filament hinzufügen/)).toBeNull();
 });
+
+it("lists a product the inventory has not loaded yet and never links unsafe shops", () => {
+  const unsafe: Inventory = {
+    ...data,
+    products: [{ id: 1, name: "Basic", price: 10, shop: "data:text/html,x" }],
+  };
+  render(
+    <MemoryRouter>
+      <ShoppingList
+        data={unsafe}
+        items={[
+          { id: 1, stock: 0, need: 1 },
+          { id: 9, stock: 0, need: 2, name: "Neu" },
+        ]}
+      />
+    </MemoryRouter>,
+  );
+  expect(screen.queryByText("Lädt …")).toBeNull();
+  expect(screen.getByText("3 Spulen")).toBeTruthy();
+  expect(screen.getByText("Neu")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /Shop/ })).toBeNull();
+});

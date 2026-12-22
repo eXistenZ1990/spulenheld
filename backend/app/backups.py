@@ -228,7 +228,8 @@ def upgrade_watches(tables):
         target = row.pop("bambu_target", None)
         restock = row.pop("bambu_restock", False)
         sku = row.get("bambu_sku")
-        if sku and (target or restock):
+        # "-" opts a product out of the shop; there is no variant to watch.
+        if sku and sku != "-" and (target or restock):
             watch = watches.setdefault(
                 sku,
                 {

@@ -2,7 +2,7 @@ import { it, expect } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AmsPlan } from "./AmsPlanView";
-import { parsePlates, suggest, type Machine } from "./amsPlan";
+import { materialKey, parsePlates, suggest, type Machine } from "./amsPlan";
 const limits = { reserve_pct: 10, reserve_grams: 10 };
 const demand = { id: 1, material: "PLA", color: "FF0000", used: 40 };
 const large = { ...demand, id: 2, used: 200 };
@@ -113,4 +113,13 @@ it("updates proposals when switching AMS and never suggests replacing the active
   });
   expect(screen.getByText(/Kein weiterer/)).toBeTruthy();
   expect(screen.getAllByRole("link")).toHaveLength(1);
+});
+
+it("matches material families but keeps fillers apart", () => {
+  expect(materialKey("PLA Basic")).toBe("PLA");
+  expect(materialKey("pla+")).toBe("PLA");
+  expect(materialKey("PETG HF")).toBe(materialKey("PETG"));
+  expect(materialKey("PLA-CF")).toBe("PLA-CF");
+  expect(materialKey("PLA-CF")).not.toBe(materialKey("PLA"));
+  expect(materialKey("PA6 CF")).toBe("PA6-CF");
 });

@@ -190,6 +190,23 @@ function distance(a: string, b: string) {
     ),
   );
 }
+// Fillers change how a filament prints; finishes such as Basic, Matte or HF do not.
+const FILLERS = new Set(["CF", "GF"]);
+
+/**
+ * Compare materials by family and filler only, so the inventory's "PLA Basic"
+ * or "PLA+" matches a slicer's "PLA", while "PLA-CF" stays its own material.
+ */
+export function materialKey(material: string) {
+  const [family = "", ...rest] = material
+    .toUpperCase()
+    .replace(/\+/g, " ")
+    .split(/[^A-Z0-9]+/)
+    .filter(Boolean);
+  const fillers = rest.filter((word) => FILLERS.has(word)).sort();
+  return [family, ...fillers].join("-");
+}
+
 export function suggest(
   items: Demand[],
   data: Inventory,
@@ -226,8 +243,7 @@ export function suggest(
   const needs = items.map((item) => required(item.used, limits));
   const differences = items.map((item) =>
     stock.map((s) =>
-      String(s.product.material).trim().toUpperCase() ===
-      item.material.toUpperCase()
+      materialKey(String(s.product.material)) === materialKey(item.material)
         ? Math.min(...s.colors.map((c) => distance(c, item.color)))
         : Infinity,
     ),

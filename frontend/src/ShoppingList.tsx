@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, Copy, ShoppingBasket } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, lookup, t, title, type Inventory } from "./data";
+import { api, lookup, safeLink, t, title, type Inventory } from "./data";
 import { Button } from "./ui/button";
 
 export type Deficit = {
@@ -201,17 +201,21 @@ export function ShoppingList({
   const { lines, hints } = quote(items, shop);
   const rows = items
     .flatMap((item) => {
+      // A product the inventory has not reloaded yet still shows its line.
       const p = lookup(data, "products", item.id);
-      if (!p && !item.sku) return [];
       const offer = lines.get(item.id);
       const unitPrice = offer?.row.available ? offer.unit / 100 : p?.price;
       const cost = typeof unitPrice === "number" ? unitPrice * item.need : null;
       return [
         {
           ...item,
-          name: p ? title(data, "products", p) : "Bambu · " + item.name,
+          name: p
+            ? title(data, "products", p)
+            : item.sku
+              ? "Bambu · " + item.name
+              : (item.name ?? "#" + item.id),
           offer,
-          shop: offer?.row.url ?? String(item.url ?? p?.shop ?? ""),
+          shop: safeLink(offer?.row.url ?? item.url ?? p?.shop) ?? "",
           cost,
         },
       ];
@@ -291,8 +295,6 @@ export function ShoppingList({
         ))}
       {!items.length ? (
         <p>{t(embedded ? "basketEmpty" : "covered")}</p>
-      ) : rows.length !== items.length ? (
-        <p>{t("loading")}</p>
       ) : (
         <>
           <div className="flex flex-wrap justify-between gap-2 rounded-xl bg-[var(--soft)] p-3">
@@ -300,7 +302,8 @@ export function ShoppingList({
             {estimate && <b>{estimate}</b>}
           </div>
           {items.some(
-            (i) => shop?.rows?.[i.sku ?? shop.products[i.id]?.sku ?? ""]?.stale,
+            (i) =>
+              shop?.rows?.[i.sku ?? shop.products?.[i.id]?.sku ?? ""]?.stale,
           ) && <p role="status">{t("offersUnavailable")}</p>}
           {!!lines.size && (!embedded || saving > 0) && (
             <p>

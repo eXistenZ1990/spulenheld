@@ -461,6 +461,9 @@ export function safeImage(url: unknown): string | undefined {
   }
 }
 
+/** A link target the page may open: http(s) only, never script or data. */
+export const safeLink = safeImage;
+
 /** Spools that count as stock: usable and not empty, the dashboard's rule. */
 export const inStock = (r: Row) =>
   !["archived", "empty"].includes(String(r.status)) && Number(r.remaining) > 0;

@@ -4,6 +4,7 @@ import http.client
 import os
 import re
 import time
+from typing import NamedTuple
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, HTTPException, Response
@@ -29,13 +30,48 @@ class Watch(Input):
     restock: bool = False
 
 
+OPT_OUT = "-"
+CODE = re.compile(r"\b\d{5}\b")
+REFILL = re.compile("refill|nachfüll", re.IGNORECASE)
+SPOOL = re.compile("with spool|mit spule", re.IGNORECASE)
+
+
+class Variant(NamedTuple):
+    sku: str
+    codes: frozenset[str]
+    color: str
+    series: str
+    refill: bool
+    spool: bool
+
+
 def normalize(value):
     return "".join(ch for ch in value.casefold() if ch.isalnum())
 
 
-def match(p, brand, rows):
+def catalog(rows) -> list[Variant]:
+    """Prepare the shop rows once per request instead of once per product."""
+    out = []
+    for sku, r in rows.items():
+        name = str(r.get("name", ""))
+        color = name.split(" - ")[-1].split(" / ")[0].split("(")[0]
+        out.append(
+            Variant(
+                sku,
+                frozenset(CODE.findall(name)),
+                normalize(color),
+                normalize(str(r.get("series", ""))),
+                bool(REFILL.search(name)),
+                bool(SPOOL.search(name)),
+            )
+        )
+    return out
+
+
+def match(p, brand, rows, variants: list[Variant] | None = None):
     if p.bambu_sku:
-        return p.bambu_sku
+        # The opt-out marker means "no shop variant", never a real SKU.
+        return None if p.bambu_sku == OPT_OUT else p.bambu_sku
     if p.shop.startswith("https://eu.store.bambulab.com/"):
         query = parse_qs(urlsplit(p.shop).query)
         sku = (query.get("id") or query.get("variant") or [""])[0]
@@ -44,27 +80,20 @@ def match(p, brand, rows):
     if normalize(brand) not in ("bambu", "bambulab"):
         return None
     text = f"{p.material} {p.name} {p.variant} {p.color_name}"
-    codes = set(re.findall(r"\b\d{5}\b", text))
+    codes = set(CODE.findall(text))
+    plain = normalize(text)
+    color = normalize(p.color_name)
+    refill = bool(REFILL.search(text))
+    spool = bool(SPOOL.search(text))
     matches = []
-    for sku, r in rows.items():
-        name = r["name"]
-        color = name.split(" - ")[-1].split(" / ")[0].split("(")[0]
-        by_code = codes.intersection(re.findall(r"\b\d{5}\b", name))
-        if not by_code and (
-            codes
-            or normalize(color) != normalize(p.color_name)
-            or normalize(r["series"]) not in normalize(text)
+    for v in catalog(rows) if variants is None else variants:
+        if not codes.intersection(v.codes) and (
+            codes or v.color != color or v.series not in plain
         ):
             continue
-        if re.search("refill|nachfüll", text, re.IGNORECASE) and not re.search(
-            "refill|nachfüll", name, re.IGNORECASE
-        ):
+        if (refill and not v.refill) or (spool and not v.spool):
             continue
-        if re.search("with spool|mit spule", text, re.IGNORECASE) and not re.search(
-            "with spool|mit spule", name, re.IGNORECASE
-        ):
-            continue
-        matches.append(sku)
+        matches.append(v.sku)
     return matches[0] if len(matches) == 1 else None
 
 
@@ -81,9 +110,10 @@ def offers(db: DB, user: Viewer):
     cache = db.get(m.ShopCache, 1)
     rows = live(cache)
     brands = {b.id: b.name for b in db.scalars(select(m.Brand))}
+    variants = catalog(rows)
     products = {}
     for p in db.scalars(select(m.Product)):
-        sku = match(p, brands[p.brand_id], rows)
+        sku = match(p, brands[p.brand_id], rows, variants)
         products[p.id] = {
             "sku": sku,
             "manual": p.bambu_sku,
@@ -144,6 +174,10 @@ def photo(sku: str, db: DB, user: Viewer):
                 media_type="image/webp",
                 headers={"Cache-Control": "private, max-age=86400"},
             )
+        except bambu.Busy:
+            raise HTTPException(
+                503, "Shop images are busy", headers={"Retry-After": "5"}
+            ) from None
         except (
             ValueError,
             OSError,

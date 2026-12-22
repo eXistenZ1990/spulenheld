@@ -55,7 +55,8 @@ test("match a real EU variant, set watch, verify shopping discount", async ({
   expect(
     await request.get(api + "products").then((r) => r.json()),
   ).toHaveLength(1);
-  await expect(page.getByText("Zuordnung und Preisalarm")).toHaveCount(0);
+  // Assigning a variant belongs to the filament's own page (checked below).
+  await expect(page.locator(".shop-assignment")).toHaveCount(0);
   await card.getByRole("button", { name: /Preisalarm einrichten/ }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Wunschpreis pro Rolle").fill("10");

@@ -55,6 +55,57 @@ export function unit(r: Offer, quantity: number) {
       .map(([, v]) => v),
   );
 }
+export type BasketEntry = { need: number; manual: number; product?: number };
+type BasketItem = { id: number; need: number; manual?: number; sku?: string };
+
+/**
+ * Sum the shopping list per shop variant and pick where the variant's +/-
+ * buttons write: a variant-only line if there is one, else the single linked
+ * product, else the one linked product that already holds a manual quantity.
+ */
+export function basket(shop: Shop, items: BasketItem[]) {
+  const linked = new Map<string, number[]>();
+  for (const [product, p] of Object.entries(shop.products)) {
+    if (p.sku) linked.set(p.sku, [...(linked.get(p.sku) ?? []), +product]);
+  }
+  const entries = new Map<string, BasketEntry>();
+  for (const [sku, products] of linked) {
+    const manual = items.filter(
+      (i) => !i.sku && products.includes(i.id) && i.manual,
+    );
+    const product =
+      products.length === 1
+        ? products[0]
+        : manual.length === 1
+          ? manual[0].id
+          : undefined;
+    entries.set(sku, { need: 0, manual: 0, product });
+  }
+  for (const item of items) {
+    const sku = item.sku ?? shop.products[item.id]?.sku;
+    if (!sku) continue;
+    const entry = entries.get(sku) ?? { need: 0, manual: 0 };
+    const own = !item.sku && item.id === entry.product;
+    entries.set(sku, {
+      ...entry,
+      need: entry.need + item.need,
+      manual: own ? (item.manual ?? 0) : entry.manual,
+    });
+  }
+  // A variant-only line takes precedence over any linked product.
+  for (const item of items) {
+    if (!item.sku) continue;
+    const entry = entries.get(item.sku);
+    if (entry)
+      entries.set(item.sku, {
+        need: entry.need,
+        manual: item.manual ?? 0,
+        product: undefined,
+      });
+  }
+  return entries;
+}
+
 export function quote(
   items: { id: number; need: number; sku?: string }[],
   shop?: Shop,

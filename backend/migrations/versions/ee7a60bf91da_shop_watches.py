@@ -21,7 +21,7 @@ def upgrade():
         SELECT bambu_sku, MIN(name), MAX(bambu_target),
                CASE WHEN SUM(CASE WHEN bambu_restock THEN 1 ELSE 0 END) > 0 THEN true ELSE false END
         FROM products
-        WHERE bambu_sku IS NOT NULL AND (bambu_restock OR bambu_target IS NOT NULL)
+        WHERE bambu_sku IS NOT NULL AND bambu_sku <> '-' AND (bambu_restock OR bambu_target IS NOT NULL)
         GROUP BY bambu_sku
     """)
     op.drop_column("products", "bambu_target")

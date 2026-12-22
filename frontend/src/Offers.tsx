@@ -2,11 +2,21 @@ import { useState } from "react";
 import { PriceBell } from "./ShopControls";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, ShoppingBasket, Plus, Minus } from "lucide-react";
-import { api, date, t, type Inventory } from "./data";
-import { money, useShop, type Offer, type Shop } from "./shop";
+import { api, date, safeLink, t, type Inventory } from "./data";
+import {
+  basket,
+  money,
+  useShop,
+  type BasketEntry,
+  type Offer,
+  type Shop,
+} from "./shop";
 import { Button } from "./ui/button";
 import { ShoppingList, type Deficit } from "./ShoppingList";
 import "./offers.css";
+
+const PHOTO_RETRIES = 2;
+const PHOTO_RETRY_MS = 3000;
 
 const day = (stamp: number) =>
   new Date(stamp * 1000).toLocaleDateString(localStorage.lang || "de");
@@ -70,8 +80,6 @@ function Trend({ row }: { row: Offer }) {
   );
 }
 
-type BasketEntry = { need: number; manual: number; product?: number };
-
 function BasketControl({ row, entry }: { row: Offer; entry?: BasketEntry }) {
   const client = useQueryClient();
   const change = useMutation({
@@ -134,6 +142,7 @@ function Card({
 }) {
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const low = Math.min(...r.history.map((p) => p[1]));
   const parts = r.name.replace(r.series + " - ", "").split(" / ");
   const colorIndex = Math.max(
@@ -147,20 +156,33 @@ function Card({
       {write && <PriceBell shop={shop} row={r} sku={r.sku} />}
       <a
         className="offer-product"
-        href={r.url}
+        href={safeLink(r.url)}
         target="_blank"
         rel="noreferrer"
       >
         {showPhoto && (
           <div className="offer-photo">
             <img
-              src={"/api/v1/offers/" + r.sku + "/photo"}
+              src={
+                "/api/v1/offers/" +
+                r.sku +
+                "/photo" +
+                (attempt ? "?try=" + attempt : "")
+              }
               alt=""
               loading="lazy"
               decoding="async"
               width={448}
               height={448}
-              onError={() => setFailed(true)}
+              onError={() =>
+                // The server answers 503 while its image slots are busy.
+                attempt < PHOTO_RETRIES
+                  ? window.setTimeout(
+                      () => setAttempt(attempt + 1),
+                      PHOTO_RETRY_MS * (attempt + 1),
+                    )
+                  : setFailed(true)
+              }
             />
           </div>
         )}
@@ -265,27 +287,7 @@ export function Offers({ data, write }: { data: Inventory; write: boolean }) {
         </p>
       </section>
     );
-  const basket = new Map<string, BasketEntry>();
-  // Reuse a linked product only when the choice is unambiguous.
-  for (const [product, p] of Object.entries(shop.products)) {
-    if (!p.sku) continue;
-    basket.set(p.sku, {
-      manual: 0,
-      need: 0,
-      product: basket.has(p.sku) ? undefined : Number(product),
-    });
-  }
-  for (const item of items) {
-    const sku = item.sku ?? shop.products[item.id]?.sku;
-    if (!sku) continue;
-    const entry = basket.get(sku) ?? { manual: 0, need: 0 };
-    entry.need += item.need;
-    if (item.sku || item.id === entry.product) {
-      entry.manual = item.manual ?? 0;
-      if (item.sku) entry.product = undefined;
-    }
-    basket.set(sku, entry);
-  }
+  const entries = basket(shop, items);
   const rows = Object.values(shop.rows).sort((a, b) =>
     a.name.localeCompare(b.name),
   );
@@ -305,7 +307,7 @@ export function Offers({ data, write }: { data: Inventory; write: boolean }) {
           ? !!shop.watches[r.sku]
           : scope === "offersUsed"
             ? used.has(r.sku)
-            : basket.get(r.sku)?.need)) &&
+            : entries.get(r.sku)?.need)) &&
       (!stock || (r.available && !r.stale)) &&
       (!discount || (!r.stale && r.available && !!r.activity)) &&
       (!drop ||
@@ -449,7 +451,7 @@ export function Offers({ data, write }: { data: Inventory; write: boolean }) {
                 key={r.sku}
                 row={r}
                 shop={shop}
-                entry={basket.get(r.sku)}
+                entry={entries.get(r.sku)}
                 write={write}
               />
             ))}

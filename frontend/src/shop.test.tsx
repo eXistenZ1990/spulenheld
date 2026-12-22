@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { quote, type Shop, type Offer } from "./shop";
+import { basket, quote, type Shop, type Offer } from "./shop";
 
 function offer(sku: string, override: Partial<Offer> = {}): Offer {
   return {
@@ -60,4 +60,37 @@ it("excludes unavailable, stale and unrelated offers from the threshold", () => 
   expect(lines.get(1)?.unit).toBe(2000);
   expect(lines.has(3)).toBe(false);
   expect(hints[0].delta).toBe(-400);
+});
+it("writes basket changes to the product that holds the manual quantity", () => {
+  const shop = store(offer("white"));
+  shop.products = {
+    1: { sku: "white", manual: null },
+    2: { sku: "white", manual: null },
+  };
+  const none = basket(shop, [{ id: 1, need: 1 }]).get("white");
+  expect(none).toEqual({ need: 1, manual: 0, product: undefined });
+  const one = basket(shop, [
+    { id: 1, need: 1 },
+    { id: 2, need: 3, manual: 2 },
+  ]).get("white");
+  expect(one).toEqual({ need: 4, manual: 2, product: 2 });
+});
+it("prefers a variant-only line and keeps single links", () => {
+  const shop = store(offer("white"), offer("blue"));
+  const entries = basket(shop, [
+    { id: 1, need: 2, manual: 1 },
+    { id: -5, need: 1, manual: 1, sku: "blue" },
+    { id: -6, need: 3, manual: 3, sku: "red" },
+  ]);
+  expect(entries.get("white")).toEqual({ need: 2, manual: 1, product: 1 });
+  expect(entries.get("blue")).toEqual({
+    need: 1,
+    manual: 1,
+    product: undefined,
+  });
+  expect(entries.get("red")).toEqual({
+    need: 3,
+    manual: 3,
+    product: undefined,
+  });
 });
