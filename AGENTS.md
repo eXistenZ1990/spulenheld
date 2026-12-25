@@ -16,3 +16,5 @@ For e2e/prusa.spec.ts use a fresh, disposable Compose project with the demo prof
 For e2e/shop.spec.ts use a fresh, disposable Compose project on port 18089 with TEST_URL=http://127.0.0.1:18089, SHOP_TEST=1 and BAMBU_SHOP=1. Set DATABASE_URL to SQLite and leave HA_MQTT_HOST and SMTP_HOST empty. The test reads the public Bambu EU shop, so it needs internet access and can fail when the shop is down or changes its range; check the shop before suspecting the code. Never run this test against user data.
 
 For e2e/drying.spec.ts use a fresh, disposable Compose project on port 18087 with TEST_URL=http://127.0.0.1:18087 and DRYING_TEST=1. Set DATABASE_URL to SQLite and leave HA_MQTT_HOST and SMTP_HOST empty. Never run this test against user data.
+
+For e2e/keep-input.spec.ts use a fresh, disposable Compose project on port 18088 with TEST_URL=http://127.0.0.1:18088 and KEEP_INPUT_TEST=1. Set DATABASE_URL to SQLite and leave HA_MQTT_HOST and SMTP_HOST empty. It covers connection drops and ended sessions under open forms, which jsdom cannot show. Never run this test against user data.

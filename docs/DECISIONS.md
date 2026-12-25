@@ -263,3 +263,18 @@ A failed shop read must not erase what is known: a product page that fails keeps
 ## Shopping-only variants
 
 Adding an unfamiliar Bambu variant from a card must not create a product or stock. Keep an independent SKU entry if the product match is ambiguous or missing. Prioritize an existing independent entry if a matching inventory product appears later. Store its description so that a discontinued item remains recognizable and removable. When several inventory products match one variant, the card writes to the one that already has a manual quantity, otherwise to a shopping-only entry, so a click never silently splits or moves a quantity between products. The stepper preserves automatic deficits. Shopping-only entries do not trigger low-stock notifications.
+
+## Web review follow-ups (2026-12-22)
+
+- The filament catalog refresh commits per chunk instead of once and pauses 0.15 s after each chunk. SQLite writers that wait look again at most every 0.1 s, so without the pause a save could miss every gap and fail with "database is locked". SQLite connections also wait 30 s instead of 5 s for the lock. SQLite allows one writer, and the first import of about 27,000 rows blocked every save for its whole duration, longer than SQLite's five-second wait on slow disks. The mirror is only a cache that is upserted by reference, so an interrupted refresh only leaves entries missing until the next one. To make sure that one happens, the sources lose their sync time before the first chunk. The shrink check uses the size of the last complete refresh, so a half-filled mirror cannot let a truncated feed through.
+- Text searches on lists, in quick search, the shop and the slot picker share one rule: every word must occur, in any order. Typing brand and color no longer depends on the order in which names are composed.
+- Checks that span several fields report the field to correct, so forms can name it.
+
+## Reliability follow-ups (2026-12-25)
+
+- A connection drop keeps the open page writable instead of switching it to reader access. Unmounting the forms and reloading on reconnect lost typed-in values after every short Wi-Fi drop. Saves fail with a clear message meanwhile. Pages loaded offline stay read-only, and nothing is queued.
+- The password prompt of an ended session is a native modal dialog. Only the browser's top layer covers other modals, so the printer wizard and the price alert keep their input instead of closing or blocking the prompt.
+- A restore keeps `id_floors` and first raises them to the highest ids in use; PostgreSQL sequences never move back. Labels printed for places the backup does not know must not open new ones. The floors are still not part of the backup, so a move to a new server starts from the ids in the backup.
+- Quick search limits hits per kind, not in total, so many spools stored in one place no longer hide the place itself.
+- The label page lists spools in stock by default, like the spool list. Empty and archived ones need an explicit choice.
+- Test databases skip disk syncs and tests hash passwords with minimal cost. Both made up most of the seven-minute backend run and are covered by no assertion.

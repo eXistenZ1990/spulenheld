@@ -198,7 +198,7 @@ Gerechnet wird mit dem Preis der Spule, sonst mit dem Listenpreis des Filaments.
 
 ![QR-Etiketten](handbuch/labels.png)
 
-Unter **Daten & Sicherung → QR-Etiketten** oder in den Details Spulen und Lagerorte auswählen, Etikettengröße einstellen und das PDF drucken (100 Prozent Skalierung). Die QR-Codes enthalten den Link `/s/<ID>` bzw. `/l/<ID>` der eigenen Installation. In der Android-App zuerst den Lagerort und dann die Spule scannen und **Hierhin verschieben** tippen.
+Unter **Daten & Sicherung → QR-Etiketten** oder in den Details Spulen und Lagerorte auswählen, Etikettengröße einstellen und das PDF drucken (100 Prozent Skalierung). Angeboten werden Spulen mit Bestand; **Auch leere und archivierte Spulen** zeigt alle. Die QR-Codes enthalten den Link `/s/<ID>` bzw. `/l/<ID>` der eigenen Installation. In der Android-App zuerst den Lagerort und dann die Spule scannen und **Hierhin verschieben** tippen.
 
 Mit **NFC lesen** erkennt die App auch eigene NFC-Sticker und den Chip einer Bambu-Spule. Eine Bambu-Spule muss dafür einmal im AMS gelegen haben, damit Spulenheld ihre Chip-Nummer kennt.
 
