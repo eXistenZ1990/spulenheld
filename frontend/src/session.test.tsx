@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { signedIn } from "./session";
+import { pageRole, signedIn } from "./session";
 import { useLive } from "./Printers";
 
 afterEach(() => {
@@ -24,6 +24,16 @@ it("keeps the page when a session ends while it is open", () => {
   });
   // A reset installation asks for a new admin instead.
   expect(signedIn(null, anna, true)).toEqual({ user: undefined, lost: false });
+});
+
+it("keeps the role of an open page while the connection is down", () => {
+  const cached = { username: "anna", role: "reader" };
+  expect(pageRole(anna, anna, false)).toBe("admin");
+  // The offline copy always says "reader"; open forms must not vanish.
+  expect(pageRole(cached, anna, true)).toBe("admin");
+  // A page loaded offline knows no other role and stays read-only.
+  expect(pageRole(cached, undefined, true)).toBe("reader");
+  expect(pageRole(undefined, undefined, false)).toBe("reader");
 });
 
 it("reconnects the live socket after a refused connection", () => {

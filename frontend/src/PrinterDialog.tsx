@@ -1,6 +1,6 @@
 import { useLayoutEffect, useEffect, useRef, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Check, Printer, X } from "lucide-react";
-import { t, EXPIRED } from "./data";
+import { t } from "./data";
 import { Button } from "./ui/button";
 import "./printerDialog.css";
 
@@ -53,10 +53,6 @@ export function PrinterDialog({
     node.showModal();
     return () => node.close();
   }, []);
-  useEffect(() => {
-    window.addEventListener(EXPIRED, close);
-    return () => window.removeEventListener(EXPIRED, close);
-  }, [close]);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
   }, [step]);

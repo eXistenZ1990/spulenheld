@@ -16,3 +16,17 @@ export function signedIn(
   if (last && !setup) return { user: last, lost: true };
   return { user: undefined, lost: false };
 }
+
+/**
+ * The role whose actions the page offers.
+ *
+ * A connection drop keeps the role of an open page, because dropping it would
+ * unmount open forms. Only a page that was loaded offline is read-only.
+ */
+export function pageRole(
+  user: SessionUser | undefined,
+  last: SessionUser | undefined,
+  saved: boolean,
+): string {
+  return (saved ? last : user)?.role ?? "reader";
+}

@@ -13,7 +13,18 @@ import {
   Thermometer,
   Droplets,
 } from "lucide-react";
-import { t, api, lookup, place, title, type Inventory, type Row } from "./data";
+import {
+  t,
+  api,
+  grams,
+  lookup,
+  matches,
+  number,
+  place,
+  title,
+  type Inventory,
+  type Row,
+} from "./data";
 import { Button } from "./ui/button";
 import { Filament, Gauge } from "./Filament";
 import { PrinterDialog, type PrinterStep } from "./PrinterDialog";
@@ -925,11 +936,15 @@ function Picker({
   const rows = choices.filter(
     (x) =>
       (!material || material === x.material) &&
-      x.color.toLowerCase().includes(color.toLowerCase()) &&
-      [x.r.number, title(data, "spools", x.r), place(data, x.r.location_id)]
-        .join(" ")
-        .toLowerCase()
-        .includes(q.toLowerCase()),
+      matches(x.color, color) &&
+      matches(
+        [
+          x.r.number,
+          title(data, "spools", x.r),
+          place(data, x.r.location_id),
+        ].join(" "),
+        q,
+      ),
   );
   return (
     <div className="grid gap-3 mt-4">
@@ -965,8 +980,8 @@ function Picker({
           variant="secondary"
           onClick={() => choose(r)}
         >
-          {r.number} · {title(data, "spools", r)} · {color} · {r.remaining} g ·{" "}
-          {r.percent}%
+          {r.number} · {title(data, "spools", r)} · {color} ·{" "}
+          {grams(Number(r.remaining))} · {number(Number(r.percent))}%
         </Button>
       ))}
     </div>
@@ -1249,7 +1264,8 @@ export function Printers({ data, role }: { data: Inventory; role: string }) {
                         </strong>
                         {r ? (
                           <span>
-                            {r.number} · {r.remaining} g · {r.percent}%
+                            {r.number} · {grams(Number(r.remaining))} ·{" "}
+                            {number(Number(r.percent))}%
                             <Gauge
                               percent={Number(r.percent)}
                               colors={colors}

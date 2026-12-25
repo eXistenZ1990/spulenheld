@@ -2,7 +2,7 @@ import { useState } from "react";
 import { PriceBell } from "./ShopControls";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, ShoppingBasket, Plus, Minus } from "lucide-react";
-import { api, date, safeLink, t, type Inventory } from "./data";
+import { api, date, matches, safeLink, t, type Inventory } from "./data";
 import {
   basket,
   money,
@@ -315,7 +315,7 @@ export function Offers({ data, write }: { data: Inventory; write: boolean }) {
           r.available &&
           r.history.length > 1 &&
           r.history[r.history.length - 2][1] > r.price)) &&
-      r.name.toLowerCase().includes(search.trim().toLowerCase()),
+      matches(r.name, search),
   );
   return (
     <section className="shopping-page">

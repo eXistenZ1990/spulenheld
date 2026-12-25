@@ -104,6 +104,14 @@ export const comfortLabels = {
     "Bestand nur auf einem persönlichen Gerät speichern. Die Daten bleiben bis zur Abmeldung oder Deaktivierung im Browser lesbar.|Save inventory only on a personal device. Data remains readable in this browser until logout or deactivation.",
   offlineHint:
     "Offline · gespeicherter Stand, nur lesbar|Offline · saved snapshot, read only",
+  offlineKept:
+    "Keine Verbindung zum Server. Deine Eingaben bleiben erhalten. Speichern geht wieder, sobald du verbunden bist.|No connection to the server. Your input is kept. You can save again once you are connected.",
+  unreachable:
+    "Server nicht erreichbar. Bitte prüfe die Verbindung und versuche es erneut.|Server unreachable. Check the connection and try again.",
+  labelsEverything:
+    "Auch leere und archivierte Spulen|Include empty and archived spools",
+  labelsLimit:
+    "Ein PDF fasst höchstens 500 Etiketten. Bitte weniger auswählen.|A PDF holds at most 500 labels. Select fewer.",
   photo: "Foto auswählen|Choose photo",
   noSlots: "Keine belegten Plätze|No occupied slots",
   noStock:
@@ -127,6 +135,10 @@ export const comfortLabels = {
   review: "Bitte prüfen|Please review",
   reviewHint:
     "Keine Slicer-Daten gefunden. Verbrauch eintragen, er wird vom Restgewicht abgezogen.|No slicing data found. Enter the usage to subtract it from the remaining weight.",
+  reviewPart:
+    "Nicht jedes Filament ließ sich sicher einer Spule zuordnen. Bitte Spulen und Verbrauch prüfen.|Not every filament could be matched to a spool with certainty. Check the spools and usage.",
+  deletedSpool: "Gelöschte Spule|Deleted spool",
+  removeUse: "Zeile entfernen|Remove row",
   correct: "Verbrauch korrigieren|Correct usage",
   usedGrams: "Verbrauch (g)|Used (g)",
   addUse: "Spule hinzufügen|Add spool",
@@ -145,6 +157,7 @@ export const comfortLabels = {
   webhook: "Webhook|Webhook",
   ntfy: "ntfy|ntfy",
   email: "E-Mail|Email",
+  target: "Ziel|Target",
   targetUrl: "Adresse (URL)|URL",
   targetMail: "E-Mail-Adresse|Email address",
   token: "Bearer-Token (optional)|Bearer token (optional)",

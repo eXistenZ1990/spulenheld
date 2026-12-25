@@ -23,6 +23,8 @@ export const accountLabels = {
   currentPassword: "Aktuelles Passwort|Current password",
   ownPasswordSaved:
     "Passwort geändert. Andere Geräte und Apps müssen sich neu anmelden.|Password changed. Other devices and apps must sign in again.",
+  ownRoleConfirm:
+    "Eigene Rolle wirklich ändern? Ohne Admin-Rechte kann nur ein anderer Admin sie zurückgeben.|Change your own role? Without admin rights, only another admin can restore it.",
   expired:
     "Deine Anmeldung ist abgelaufen. Melde dich erneut an, deine Eingaben bleiben erhalten.|Your sign-in expired. Sign in again; your input is kept.",
 };

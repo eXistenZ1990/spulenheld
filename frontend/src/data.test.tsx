@@ -63,3 +63,35 @@ it("writes grams in the page language", async () => {
   document.documentElement.lang = "en";
   expect(grams(12.5)).toBe("12.5 g");
 });
+
+it("names an unreachable server in the page language", async () => {
+  const { api } = await import("./data");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    }),
+  );
+  await expect(api("spools", "POST", {})).rejects.toThrow(
+    /Server nicht erreichbar/,
+  );
+  // A cancelled request is no connection problem.
+  const cancelled = new DOMException("stop", "AbortError");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      throw cancelled;
+    }),
+  );
+  await expect(api("catalog")).rejects.toBe(cancelled);
+  vi.unstubAllGlobals();
+});
+
+it("finds every word of a search in any order", async () => {
+  const { matches } = await import("./data");
+  const name = "Evermint · Basic · PETG · Schwarz";
+  expect(matches(name, "schwarz evermint")).toBe(true);
+  expect(matches(name, "  PETG ")).toBe(true);
+  expect(matches(name, "")).toBe(true);
+  expect(matches(name, "schwarz pla")).toBe(false);
+});

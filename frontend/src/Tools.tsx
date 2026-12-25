@@ -2,17 +2,28 @@ import { useState, useRef, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Download, QrCode, HardDrive, FileUp, Smartphone } from "lucide-react";
-import { api, clearCache, t, title, type Inventory } from "./data";
+import { api, clearCache, inStock, t, title, type Inventory } from "./data";
 import { Button } from "./ui/button";
 import { Notifications } from "./Notifications";
 import { OwnPassword, Users } from "./Accounts";
+
+/** The server refuses larger PDFs. */
+const MAX_LABELS = 500;
 
 export function Labels({ data }: { data: Inventory }) {
   const { kind = "spools", id } = useParams();
   const key = kind === "locations" ? "locations" : "spools";
   const [size, resize] = useState([62, 29]);
   const [chosen, select] = useState<number[]>(id ? [Number(id)] : []);
-  const rows = data[key];
+  const [everything, showEverything] = useState(false);
+  // Empty and archived spools need no label, except one opened from its page.
+  const rows = data[key].filter(
+    (r) =>
+      key !== "spools" ||
+      everything ||
+      inStock(r) ||
+      chosen.includes(Number(r.id)),
+  );
   const pdf = useMutation({
     mutationFn: async (form: FormData) => {
       const ids = chosen.flatMap((id) =>
@@ -103,7 +114,10 @@ export function Labels({ data }: { data: Inventory }) {
               type="number"
               name="copies"
               min={1}
-              max={Math.floor(500 / Math.max(1, chosen.length))}
+              max={Math.max(
+                1,
+                Math.floor(MAX_LABELS / Math.max(1, chosen.length)),
+              )}
               defaultValue={1}
               required
             />
@@ -113,6 +127,29 @@ export function Labels({ data }: { data: Inventory }) {
             {t("sheet")}
           </label>
         </div>
+        {key === "spools" && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={everything}
+              onChange={(e) => {
+                showEverything(e.target.checked);
+                // Hidden spools must not stay selected.
+                if (!e.target.checked)
+                  select(
+                    data.spools
+                      .filter(
+                        (r) =>
+                          (inStock(r) || Number(r.id) === Number(id)) &&
+                          chosen.includes(Number(r.id)),
+                      )
+                      .map((r) => Number(r.id)),
+                  );
+              }}
+            />
+            {t("labelsEverything")}
+          </label>
+        )}
         <label className="check">
           <input
             type="checkbox"
@@ -142,9 +179,12 @@ export function Labels({ data }: { data: Inventory }) {
             </label>
           ))}
         </div>
+        {chosen.length > MAX_LABELS && <p role="status">{t("labelsLimit")}</p>}
         {pdf.error && <p role="alert">{pdf.error.message}</p>}
         <Button
-          disabled={!chosen.length || chosen.length > 500 || pdf.isPending}
+          disabled={
+            !chosen.length || chosen.length > MAX_LABELS || pdf.isPending
+          }
         >
           <Download size={18} />
           {t("pdf")}

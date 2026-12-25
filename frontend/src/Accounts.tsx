@@ -24,6 +24,8 @@ export function Users({ me }: { me: string }) {
         : api("users/" + id, "PUT", body),
     onSuccess: (_, { body }) => {
       setNote(body.password ? t("passwordSet") : "");
+      // An admin who gives up their own role loses the admin pages at once.
+      if (body.role) client.invalidateQueries({ queryKey: ["session"] });
       return client.invalidateQueries({ queryKey: ["users"] });
     },
   });
@@ -47,9 +49,12 @@ export function Users({ me }: { me: string }) {
                 aria-label={t("role") + " " + a.username}
                 value={a.role}
                 disabled={change.isPending}
-                onChange={(e) =>
-                  change.mutate({ id: a.id, body: { role: e.target.value } })
-                }
+                onChange={(e) => {
+                  // One key press changes a select, and only another admin
+                  // could give the role back.
+                  if (a.username !== me || confirm(t("ownRoleConfirm")))
+                    change.mutate({ id: a.id, body: { role: e.target.value } });
+                }}
               >
                 {roles.map((r) => (
                   <option key={r} value={r}>

@@ -579,16 +579,18 @@ main :is(.editor, .detail) details,
 
 /* An expired sign-in is renewed over the page, which stays mounted. */
 .relogin {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: grid;
-  place-items: center;
+  width: min(28rem, 100%);
+  margin: auto;
   padding: 1rem;
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  border: 0;
+  background: none;
+  color: var(--text);
 }
 .relogin form {
-  width: min(26rem, 100%);
+  padding: 1.5rem;
+}
+.relogin::backdrop {
+  background: color-mix(in srgb, var(--bg, #09090e) 82%, transparent);
 }
 
 /* A product photo from its image URL on the detail page. */

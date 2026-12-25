@@ -135,7 +135,7 @@ export function History({ id }: { id: number }) {
                 stroke="var(--panel)"
               >
                 <title>
-                  {date(e.created)} · {e.data.remaining} g
+                  {date(e.created)} · {grams(Number(e.data.remaining))}
                 </title>
               </circle>
             ))}

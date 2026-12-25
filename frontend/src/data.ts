@@ -163,6 +163,8 @@ const labels: Record<string, string> = {
   findHint:
     "Spule, Filament, Ort oder Seite …|Spool, filament, location or page …",
   closeFinder: "Suche schließen|Close search",
+  findCut:
+    "Weitere Treffer vorhanden. Suche eingrenzen.|More results available. Narrow your search.",
   findEmpty:
     "Keine Treffer. Versuche einen kürzeren Suchbegriff.|No matches. Try a shorter search.",
   search: "Suchen …|Search …",
@@ -337,11 +339,14 @@ export const t = (key: string): string => i18n.t(key);
 /** Window event fired when the server no longer accepts the sign-in. */
 export const EXPIRED = "spulenheld:expired";
 
-/** A weight in grams in the page language, such as "12,5 g". */
-export const grams = (value: number) =>
+/** A number in the page language, such as "1,75". */
+export const number = (value: number, digits = 3) =>
   value.toLocaleString(document.documentElement.lang || undefined, {
-    maximumFractionDigits: 2,
-  }) + " g";
+    maximumFractionDigits: digits,
+  });
+
+/** A weight in grams in the page language, such as "12,5 g". */
+export const grams = (value: number) => number(value, 2) + " g";
 
 export function clearCache() {
   for (const key of Object.keys(localStorage))
@@ -380,7 +385,8 @@ export async function api(
         for (const printer of saved.printers) printer.status = "offline";
       return saved;
     }
-    throw error;
+    // fetch reports an unreachable server as a TypeError in the browser's words.
+    throw error instanceof TypeError ? new Error(t("unreachable")) : error;
   }
   // An expired sign-in asks for the password again without leaving the page,
   // so open forms keep their input.
@@ -463,6 +469,15 @@ export function safeImage(url: unknown): string | undefined {
 
 /** A link target the page may open: http(s) only, never script or data. */
 export const safeLink = safeImage;
+
+/** Whether a text contains every word of a search, in any order and case. */
+export function matches(text: string, query: string) {
+  const value = text.toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => value.includes(word));
+}
 
 /** Spools that count as stock: usable and not empty, the dashboard's rule. */
 export const inStock = (r: Row) =>

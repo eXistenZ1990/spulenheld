@@ -243,3 +243,45 @@ it("keeps the sliced grams of unassigned filaments and can book nothing", async 
 it("needs at least one row, so saving nothing goes through its confirmation", () => {
   expect(valid([])).toBe(false);
 });
+
+function show(shown: Job) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(JSON.stringify([shown]))),
+  );
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <Jobs printer={1} data={data} write />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+}
+
+it("asks for another spool when a booked one was deleted", async () => {
+  show({
+    ...job,
+    booking: "booked",
+    usage: [
+      { slot_id: 1, spool_id: 3, grams: 10 },
+      { slot_id: 2, spool_id: 99, grams: 5 },
+    ],
+  });
+  expect(await screen.findByText(/Gelöschte Spule · 5 g/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Verbrauch korrigieren"));
+  const selects = screen.getAllByRole("combobox") as HTMLSelectElement[];
+  // Not spool 3 by accident, which the browser would pick for an unknown id.
+  expect(selects.map((s) => s.value)).toEqual(["3", ""]);
+  const save = screen.getByText("Speichern") as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText("Zeile entfernen 2"));
+  expect(save.disabled).toBe(false);
+});
+
+it("says why a print needs review", async () => {
+  show({ ...job, usage: [{ slot_id: 1, spool_id: null, grams: 12 }] });
+  expect(await screen.findByText(/Nicht jedes Filament/)).toBeTruthy();
+  cleanup();
+  show(job);
+  expect(await screen.findByText(/Keine Slicer-Daten/)).toBeTruthy();
+});

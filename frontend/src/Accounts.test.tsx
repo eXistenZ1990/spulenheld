@@ -35,6 +35,14 @@ it("lets admins change roles and explains a refused change", async () => {
   )) as HTMLSelectElement;
   // Only other users can be deleted.
   expect(screen.getAllByText("Benutzer löschen")).toHaveLength(1);
+  // One key press changes a select, so giving up the own role is confirmed.
+  const ask = vi.fn(() => false);
+  vi.stubGlobal("confirm", ask);
+  fireEvent.change(role, { target: { value: "user" } });
+  expect(ask).toHaveBeenCalledTimes(1);
+  expect(role.value).toBe("admin");
+  expect(calls.some((c) => c.init?.method === "PUT")).toBe(false);
+  ask.mockReturnValue(true);
   fireEvent.change(role, { target: { value: "user" } });
   expect(await screen.findByRole("alert")).toHaveProperty(
     "textContent",

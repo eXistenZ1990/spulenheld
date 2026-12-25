@@ -40,6 +40,8 @@ import {
 import {
   api,
   EXPIRED,
+  grams,
+  number,
   t,
   fields,
   sections,
@@ -47,6 +49,7 @@ import {
   safeImage,
   within,
   lookup,
+  matches,
   place,
   title,
   type Section,
@@ -54,7 +57,8 @@ import {
   type Inventory,
 } from "./data";
 import { Editor, fieldLabel } from "./Editor";
-import { DryingPanel } from "./Drying";
+import { day, DryingPanel } from "./Drying";
+import { Relogin } from "./Relogin";
 import { Button } from "./ui/button";
 import "./style.css";
 import "./workshop.css";
@@ -79,7 +83,7 @@ import {
   ChartLine,
 } from "lucide-react";
 import { Printers, useLive, Position } from "./Printers";
-import { signedIn, type SessionUser } from "./session";
+import { pageRole, signedIn, type SessionUser } from "./session";
 import { BambuAssignment } from "./ShopControls";
 import { Offers } from "./Offers";
 import { Costs } from "./Costs";
@@ -163,52 +167,6 @@ function Settings() {
       >
         {i18n.language.toUpperCase()}
       </Button>
-    </div>
-  );
-}
-/** Asks for the password again over the current page, so forms keep their input. */
-function Relogin({ username, done }: { username: string; done: () => void }) {
-  const client = useQueryClient();
-  const auth = useMutation({
-    mutationFn: (password: string) =>
-      api("login", "POST", { username, password }),
-    onSuccess: async () => {
-      done();
-      await client.invalidateQueries();
-    },
-  });
-  return (
-    <div className="relogin" role="dialog" aria-modal="true">
-      <form
-        className="panel grid gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          auth.mutate(String(new FormData(e.currentTarget).get("password")));
-        }}
-      >
-        <p>{t("expired")}</p>
-        <label>
-          {t("password")} · {username}
-          <input
-            type="password"
-            name="password"
-            required
-            autoFocus
-            autoComplete="current-password"
-          />
-        </label>
-        {auth.error && <p role="alert">{auth.error.message}</p>}
-        <div className="flex gap-2 flex-wrap">
-          <Button disabled={auth.isPending}>{t("login")}</Button>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => window.location.reload()}
-          >
-            {t("logout")}
-          </Button>
-        </div>
-      </form>
     </div>
   );
 }
@@ -328,7 +286,7 @@ function Summary({ data, k, r }: { data: Inventory; k: Section; r: Row }) {
           {spool ? (
             <>
               <div className="weight">
-                <strong>{r.remaining} g</strong>
+                <strong>{grams(Number(r.remaining))}</strong>
                 <span>{Math.round(Number(r.percent))}%</span>
               </div>
               <Gauge percent={Number(r.percent)} colors={colors} />
@@ -351,7 +309,7 @@ function Summary({ data, k, r }: { data: Inventory; k: Section; r: Row }) {
             </>
           ) : (
             <div className="storage">
-              <span>Ø {p.diameter} mm</span>
+              <span>Ø {number(Number(p.diameter))} mm</span>
               <b>
                 {count} {t(count === 1 ? "singleSpool" : "spools")}
               </b>
@@ -565,6 +523,10 @@ function Page({
                           t(row[key] ? "yes" : "no")
                         ) : Array.isArray(row[key]) ? (
                           (row[key] as string[]).join(", ")
+                        ) : typeof row[key] === "number" ? (
+                          number(row[key])
+                        ) : ["purchased", "opened", "dried"].includes(key) ? (
+                          day(String(row[key]))
                         ) : (
                           String(row[key])
                         )}
@@ -574,7 +536,7 @@ function Page({
                 {k === "spools" && (
                   <div>
                     <dt>{t("length")}</dt>
-                    <dd>{row.meters} m</dd>
+                    <dd>{number(Number(row.meters))} m</dd>
                   </div>
                 )}
               </dl>
@@ -601,16 +563,18 @@ function Page({
       (k !== "spools" ||
         !status ||
         (status === "stock" ? inStock(r) : r.status === status)) &&
-      [
-        title(data, k, r),
-        ...Object.values(r),
-        String(productFor(r)?.colors ?? ""),
-        place(data, r.location_id),
-        t(String(r.status)),
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(q.toLowerCase()),
+      matches(
+        [
+          title(data, k, r),
+          ...Object.values(r),
+          String(productFor(r)?.colors ?? ""),
+          // Only spools have a storage location and a status.
+          ...(k === "spools"
+            ? [place(data, r.location_id), t(String(r.status))]
+            : []),
+        ].join(" "),
+        q,
+      ),
   );
   const Icon = icons[k];
   return (
@@ -735,17 +699,22 @@ function ShortLink({ type }: { type: string }) {
 }
 function App() {
   usePageMotion();
+  const client = useQueryClient();
   const [online, setOnline] = useState(navigator.onLine);
   useEffect(() => {
     const off = () => setOnline(false);
-    const on = () => window.location.reload();
+    // Fetch again instead of reloading the page, which would empty open forms.
+    const on = () => {
+      setOnline(true);
+      client.invalidateQueries();
+    };
     window.addEventListener("offline", off);
     window.addEventListener("online", on);
     return () => {
       window.removeEventListener("offline", off);
       window.removeEventListener("online", on);
     };
-  }, []);
+  }, [client]);
   useTranslation();
   const location = useLocation();
   const session = useQuery({
@@ -755,9 +724,11 @@ function App() {
   // The last signed-in user, so an ended session keeps the page mounted.
   const [last, setLast] = useState<SessionUser>();
   const current: SessionUser | null | undefined = session.data?.user;
-  if (current && current !== last) setLast(current);
+  // A saved offline copy says "reader", which is not the user's real role.
+  const saved = !!session.data?.offline;
+  if (current && !saved && current !== last) setLast(current);
   const { user, lost } = signedIn(current, last, !!session.data?.setup);
-  const offline = !online || session.data?.offline;
+  const offline = !online || saved;
   const [expired, setExpired] = useState(false);
   useEffect(() => {
     const expire = () => setExpired(true);
@@ -765,8 +736,7 @@ function App() {
     return () => window.removeEventListener(EXPIRED, expire);
   }, []);
   const asking = expired || lost;
-  // Without a user the sign-in page shows; the fallback only satisfies types.
-  const role = offline ? "reader" : (user?.role ?? "reader");
+  const role = pageRole(user, last, saved);
   useLive(!!user && !offline && !asking);
   const inventory = useQuery<Inventory>({
     queryKey: ["inventory"],
@@ -873,7 +843,7 @@ function App() {
         <main>
           {offline && (
             <p role="status" className="mb-4">
-              {t("offlineHint")}
+              {t(role === "reader" ? "offlineHint" : "offlineKept")}
             </p>
           )}
           {inventory.data ? (
@@ -953,7 +923,12 @@ createRoot(document.getElementById("root")!).render(
   <QueryClientProvider
     client={
       new QueryClient({
-        defaultOptions: { queries: { networkMode: "always", retry: 1 } },
+        // Without "always" a save during a connection drop would wait silently
+        // and be sent later instead of reporting the problem.
+        defaultOptions: {
+          queries: { networkMode: "always", retry: 1 },
+          mutations: { networkMode: "always" },
+        },
       })
     }
   >

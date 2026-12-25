@@ -68,7 +68,7 @@ test("an external printer books usage like Moonraker", async ({ page }) => {
 
   await page.goto(`/spools/${spool.id}`);
   await expect(page.getByText(/Druckverbrauch gebucht · Voron/)).toBeVisible();
-  await expect(page.getByText("991.06 g").first()).toBeVisible();
+  await expect(page.getByText("991,06 g").first()).toBeVisible();
 
   await page.goto("/costs");
   await page

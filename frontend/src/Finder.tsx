@@ -1,33 +1,52 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, Search, X, MapPin, Tag, Compass } from "lucide-react";
-import { lookup, place, sections, t, title, type Inventory } from "./data";
+import {
+  grams,
+  lookup,
+  matches,
+  place,
+  sections,
+  t,
+  title,
+  type Inventory,
+} from "./data";
 import { Filament } from "./Filament";
 import { Button } from "./ui/button";
 
+/** Per kind, so many spools in one place do not hide the place itself. */
+const HITS_PER_KIND = 12;
+
 function results(data: Inventory, query: string) {
-  const words = query.toLowerCase().trim().split(/\s+/);
-  const matches = (value: string) =>
-    words.every((word) => value.toLowerCase().includes(word));
-  const items = ["dashboard", ...sections, "printers", "costs", "tools"]
-    .filter((key) => matches(t(key)))
+  const pages = ["printers", "shopping", "costs", "tools"];
+  const items = ["dashboard", ...sections, ...pages]
+    .filter((key) => matches(t(key), query))
     .map((key) => ({
       path: "/" + key,
       name: t(key),
       hint: "",
       art: <Compass />,
     }));
-  if (!query.trim()) return items;
+  let cut = false;
+  if (!query.trim()) return { items, cut };
   for (const key of sections) {
+    let hits = 0;
     for (const row of data[key]) {
       const spool = key === "spools";
       const name = title(data, key, row);
       const hint = spool
-        ? [row.number, row.remaining + " g", place(data, row.location_id)].join(
-            " · ",
-          )
+        ? [
+            row.number,
+            grams(Number(row.remaining)),
+            place(data, row.location_id),
+          ].join(" · ")
         : t(key);
-      if (!matches(name + " " + hint)) continue;
+      if (!matches(name + " " + hint, query)) continue;
+      if (hits === HITS_PER_KIND) {
+        cut = true;
+        break;
+      }
+      hits += 1;
       const product = spool
         ? lookup(data, "products", row.product_id)
         : key === "products"
@@ -48,10 +67,9 @@ function results(data: Inventory, query: string) {
           <MapPin />
         ),
       });
-      if (items.length === 40) return items;
     }
   }
-  return items;
+  return { items, cut };
 }
 
 // The shortcut as the keyboard shows it.
@@ -62,7 +80,9 @@ export function Finder({ data }: { data: Inventory }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const items = open ? results(data, query) : [];
+  const { items, cut } = open
+    ? results(data, query)
+    : { items: [], cut: false };
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
       if (document.querySelector("dialog[open]:not(.finder)")) return;
@@ -145,6 +165,7 @@ export function Finder({ data }: { data: Inventory }) {
             </Link>
           ))}
           {open && !items.length && <p role="status">{t("findEmpty")}</p>}
+          {cut && <p role="status">{t("findCut")}</p>}
         </div>
       </dialog>
     </>

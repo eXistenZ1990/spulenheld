@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { History as Clock } from "lucide-react";
+import { History as Clock, Trash2 } from "lucide-react";
 import { api, date, grams, lookup, t, title, type Inventory } from "./data";
 import { Button } from "./ui/button";
 import { FilamentCheck, type Check } from "./FilamentCheck";
@@ -65,17 +65,20 @@ function Correction({
   close: () => void;
 }) {
   const client = useQueryClient();
-  // Unassigned filaments keep their sliced grams; only the spool is missing.
+  // Unassigned filaments and those of deleted spools keep their grams; only the
+  // spool is missing. The deleted one's id would silently show another spool.
   const [drafts, setDrafts] = useState<Draft[]>(() =>
     job.usage
       .filter((u) => u.spool_id || u.grams)
-      .map((u) => ({
-        spool_id: u.spool_id ? String(u.spool_id) : "",
-        grams: u.grams == null ? "" : String(u.grams),
-        hint: u.spool_id
-          ? undefined
-          : [u.material, u.color].filter(Boolean).join(" "),
-      })),
+      .map((u) => {
+        const known = !!lookup(data, "spools", u.spool_id);
+        const filament = [u.material, u.color].filter(Boolean).join(" ");
+        return {
+          spool_id: known ? String(u.spool_id) : "",
+          grams: u.grams == null ? "" : String(u.grams),
+          hint: known ? undefined : u.spool_id ? t("deletedSpool") : filament,
+        };
+      }),
   );
   const save = useMutation({
     mutationFn: (usage: Draft[]) =>
@@ -137,6 +140,17 @@ function Correction({
               onChange={(e) => change(i, { grams: e.target.value })}
             />
           </label>
+          {drafts.length > 1 && (
+            <Button
+              type="button"
+              variant="ghost"
+              aria-label={`${t("removeUse")} ${i + 1}`}
+              onClick={() => setDrafts(drafts.filter((_, n) => n !== i))}
+            >
+              <Trash2 size={16} />
+              {t("removeUse")}
+            </Button>
+          )}
         </div>
       ))}
       <div className="flex gap-2 flex-wrap">
@@ -200,7 +214,9 @@ export function Jobs({
     return (
       <section className="grid gap-2">
         <Heading />
-        <p>{jobs.error ? t("failed") : t("noJobs")}</p>
+        <p>
+          {t(jobs.error ? "failed" : jobs.isPending ? "loading" : "noJobs")}
+        </p>
       </section>
     );
   return (
@@ -241,7 +257,7 @@ export function Jobs({
                       {r.number} · {title(data, "spools", r)}
                     </Link>
                   ) : (
-                    t("unassignedUse") +
+                    t(u.spool_id ? "deletedSpool" : "unassignedUse") +
                     (u.material ? ` · ${u.material} ${u.color ?? ""}` : "")
                   )}
                   {u.grams != null && ` · ${grams(u.grams)}`}
@@ -251,7 +267,13 @@ export function Jobs({
             {job.state === "running" && job.check && (
               <FilamentCheck check={job.check} data={data} />
             )}
-            {job.booking === "review" && <p>{t("reviewHint")}</p>}
+            {job.booking === "review" && (
+              <p>
+                {t(
+                  job.usage.some((u) => u.grams) ? "reviewPart" : "reviewHint",
+                )}
+              </p>
+            )}
             {write &&
               ["booked", "review"].includes(job.booking) &&
               (open === job.id ? (
