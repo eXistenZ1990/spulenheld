@@ -531,3 +531,91 @@ def test_used_entries_split_line_color_and_finish(client, sources):
     assert product(acme["ref"]) == ("PLA Matte", "", "Red")
     # Existing products are matched by reference and left as they are.
     assert use(client, "ofd.example:ofd_1").json()["product_id"] == 1
+
+
+def test_an_interrupted_refresh_is_due_again(client, sources, monkeypatch):
+    client.post("catalog/sync")
+    monkeypatch.setenv("CATALOG_HOURS", "24")
+    execute = cs.insert
+
+    def broken(table):
+        raise OperationalError("insert", {}, Exception("disk full"))
+
+    # Every entry gets a new reference: the old ones go before the insert fails.
+    sources[OFD] = [spool(id=f"new_{i}", name=f"New {i}") for i in range(3)]
+    monkeypatch.setattr(cs, "insert", broken)
+    client.post("catalog/sync")
+    db = session(client)
+    assert cs.due(db)
+    db.rollback()
+    # The shrink check still compares with the last complete refresh.
+    monkeypatch.setattr(cs, "insert", execute)
+    sources[OFD] = []
+    client.post("catalog/sync")
+    assert cs.due(db)
+    db.rollback()
+    sources[OFD] = [spool(id=f"new_{i}", name=f"New {i}") for i in range(3)]
+    client.post("catalog/sync")
+    assert not cs.due(db)
+    db.close()
+    assert client.get("catalog/info").json()["count"] == 4
+
+
+def test_the_shrink_check_uses_the_last_complete_refresh(client, sources, monkeypatch):
+    from app import models as m
+
+    sources[OFD] = [spool(id=f"ofd_{i}", name=f"PLA {i}") for i in range(10)]
+    client.post("catalog/sync")
+    db = session(client)
+    db.execute(m.CatalogEntry.__table__.delete())  # as after an interruption
+    db.commit()
+    db.close()
+    sources[OFD] = sources[OFD][:3]
+    client.post("catalog/sync")
+    message = client.get("catalog/info").json()["sources"][0]["message"]
+    assert message == "feed shrank from 10 to 3 entries"
+
+
+@pytest.mark.parametrize("failed_before", [False, True])
+def test_the_first_import_is_offered_once_it_is_complete(
+    client, sources, monkeypatch, failed_before
+):
+    if failed_before:
+        feeds = dict(sources)
+        sources.update(dict.fromkeys(feeds, OSError("offline")))
+        client.post("catalog/sync")
+        sources.update(feeds)
+    seen = []
+    release = cs.release
+
+    def watched(db):
+        release(db)
+        info = client.get("catalog/info").json()
+        seen.append((info["count"], info["manufacturers"]))
+
+    monkeypatch.setattr(cs, "WRITE_CHUNK", 1)
+    monkeypatch.setattr(cs, "chunks", lambda items: ([item] for item in items))
+    monkeypatch.setattr(cs, "release", watched)
+    db = session(client)
+    assert cs.sync(db)
+    db.close()
+    # The picker stops asking as soon as it sees entries.
+    assert seen and set(map(str, seen)) == {"(0, [])"}
+    assert client.get("catalog/info").json()["count"] == 3
+
+
+def test_a_failed_download_keeps_the_size_to_compare_with(client, sources):
+    from app import models as m
+
+    sources[OFD] = [spool(id=f"ofd_{i}", name=f"PLA {i}") for i in range(10)]
+    client.post("catalog/sync")
+    db = session(client)
+    db.execute(m.CatalogEntry.__table__.delete())  # as after an interruption
+    db.commit()
+    db.close()
+    sources[OFD] = OSError("down")
+    client.post("catalog/sync")
+    sources[OFD] = [spool(id=f"ofd_{i}", name=f"PLA {i}") for i in range(3)]
+    client.post("catalog/sync")
+    message = client.get("catalog/info").json()["sources"][0]["message"]
+    assert message == "feed shrank from 10 to 3 entries"

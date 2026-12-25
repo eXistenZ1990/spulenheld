@@ -140,6 +140,15 @@ def test_limits_keep_kwh_price(client):  # noqa: F811
     assert client.put("limits", json={**limits, "kwh_price": 11}).status_code == 422
 
 
+def test_the_limits_an_overview_shows_can_be_saved_again(client):  # noqa: F811
+    # The costs page sends the shown limits back together with the new price.
+    for price in (0.3, 0.35):
+        shown = client.get("overview").json()["limits"]
+        response = client.put("limits", json={**shown, "kwh_price": price})
+        assert response.status_code == 200
+    assert client.get("costs").json()["kwh_price"] == 0.35
+
+
 def test_job_costs_include_filament_and_energy(client):  # noqa: F811
     spool = stock(client)
     printer = {"name": "P1", "model": "P1S", "connection": "none", "watts": 150}

@@ -18,6 +18,7 @@ from pydantic import Field, model_validator
 from sqlalchemy import delete as delete_notices
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from . import models as m
 from . import overview
@@ -88,18 +89,22 @@ def humid(unit: m.Ams, limit: int) -> bool:
 
 
 def unresolved(db) -> set[str]:
-    """Humidity alerts that are not current but not resolved either.
+    """Alerts that are not current but not resolved either.
 
-    Only an online printer raises them, so a printer switched off at night
-    would otherwise drop the alert and send it again every morning. A notice
-    goes only once a known reading is below the limit or the unit is gone.
+    Only an online printer raises humidity alerts, so a printer switched off at
+    night would otherwise drop the alert and send it again every morning. A
+    notice goes only once a known reading is below the limit or the unit is
+    gone. Shop alerts wait for fresh prices in the same way.
     """
+    from .offers import undecided_alerts
+
     rules = db.get(m.Limits, 1) or overview.Thresholds()
-    return {
+    humidity = {
         f"humid:{unit.id}"
         for _, _, unit in units(db)
         if unit.humidity is None or humid(unit, rules.humidity)
     }
+    return humidity | undecided_alerts(db)
 
 
 def alerts(db) -> dict[str, str]:
@@ -260,6 +265,8 @@ def check(db) -> int:
 
     Notice keys are "<channel id>:<alert key>", so a channel that failed keeps
     getting the alert on later checks while the others are not repeated.
+    Commits before the first and after each delivery: a slow target must not
+    hold SQLite's only write lock, nor undo what other channels received.
     Returns the number of distinct alerts delivered in this check.
     """
     current = alerts(db)
@@ -271,15 +278,27 @@ def check(db) -> int:
             sent.setdefault(int(channel), set()).add(key)
         else:
             db.delete(notice)
+    db.commit()
     delivered: set[str] = set()
     title = words()["title"]
-    for channel in db.scalars(select(m.Channel).filter_by(enabled=True)):
-        done = sent.get(channel.id, set())
+    for cid in db.scalars(select(m.Channel.id).filter_by(enabled=True)).all():
+        done = sent.get(cid, set())
         new = [(k, v) for k, v in sorted(current.items()) if k not in done]
-        if new and attempt(channel, title, new):
-            db.add_all(m.Notice(key=f"{channel.id}:{k}") for k, _ in new)
+        # Read it now: earlier deliveries took time in which it may have changed.
+        channel = new and db.scalar(
+            select(m.Channel)
+            .filter_by(id=cid, enabled=True)
+            .execution_options(populate_existing=True)
+        )
+        if not channel:
+            continue
+        if attempt(channel, title, new):
+            db.add_all(m.Notice(key=f"{cid}:{k}") for k, _ in new)
             delivered.update(k for k, _ in new)
-    db.commit()
+        try:
+            db.commit()
+        except StaleDataError:
+            db.rollback()  # the channel was deleted during its delivery
     return len(delivered)
 
 

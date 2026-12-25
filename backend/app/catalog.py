@@ -54,11 +54,15 @@ def info(db: DB, user: Viewer):
         .group_by(m.CatalogEntry.manufacturer)
         .order_by(func.lower(m.CatalogEntry.manufacturer))
     )
-    sources = db.scalars(select(m.CatalogSource).order_by(m.CatalogSource.id))
+    sources = list(db.scalars(select(m.CatalogSource).order_by(m.CatalogSource.id)))
+    # The first import commits in chunks and records the source sizes last. Until
+    # then the list is incomplete, and the picker stops asking once it sees entries.
+    imported = any(source.count for source in sources)
+    found = [{"name": n, "count": c} for n, c in makers] if imported else []
     return {
         "enabled": bool(cs.urls()),
-        "count": db.scalar(select(func.count()).select_from(m.CatalogEntry)),
-        "manufacturers": [{"name": n, "count": c} for n, c in makers],
+        "count": sum(maker["count"] for maker in found),
+        "manufacturers": found,
         "sources": [source_info(x, user.role == "admin") for x in sources],
     }
 

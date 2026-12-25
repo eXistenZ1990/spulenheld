@@ -1,7 +1,10 @@
 import json
 import smtplib
+import sqlite3
 import threading
+import time
 import urllib.error
+from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -337,3 +340,83 @@ def test_a_disabled_interval_ends_the_loop(monkeypatch):
 )
 def test_channel_failures_are_named_by_kind(error, kind):
     assert notify.failure(error) == kind
+
+
+def hooks(client, url, *names):  # noqa: F811
+    for name in names:
+        body = {"kind": "webhook", "name": name, "target": f"{url}/{name}"}
+        assert client.post("channels", json=body).status_code == 201
+
+
+def test_deliveries_leave_the_database_free_for_saves(client, inbox, monkeypatch):  # noqa: F811
+    url, _, _ = inbox
+    hooks(client, url, "a", "b")
+    spool = stock(client, 50)
+    assert check() == 1
+    # Spool 1 is refilled and spool 2 runs low: one notice goes, one comes.
+    client.put("spools/1", json={**spool, "remaining": 900})
+    client.post("spools", json=spool)
+    saved = []
+
+    def deliver(channel, title, items):
+        # SQLite would refuse this at once if the check still held its lock.
+        with sqlite3.connect(database_file(), timeout=0) as other:
+            other.execute("UPDATE brands SET name = name")
+        saved.append(channel.name)
+
+    monkeypatch.setattr(notify, "deliver", deliver)
+    assert check() == 1
+    assert saved == ["a", "b"]
+
+
+def database_file():
+    sessions = app.dependency_overrides[database]()
+    try:
+        return next(sessions).get_bind().url.database
+    finally:
+        sessions.close()
+
+
+def test_a_channel_deleted_during_delivery_repeats_nothing(client, inbox, monkeypatch):  # noqa: F811
+    url, _, _ = inbox
+    hooks(client, url, "a", "b", "c")
+    stock(client, 50)
+    calls = []
+
+    def deliver(channel, title, items):
+        calls.append(channel.name)
+        if channel.name == "b":
+            with sqlite3.connect(database_file(), timeout=0) as other:
+                other.execute("DELETE FROM channels WHERE name = 'b'")
+
+    monkeypatch.setattr(notify, "deliver", deliver)
+    assert check() == 1
+    assert check() == 0
+    assert calls == ["a", "b", "c"]
+
+
+def test_shop_alerts_survive_a_shop_outage(client, inbox, monkeypatch):  # noqa: F811
+    url, received, _ = inbox
+    monkeypatch.setenv("BAMBU_SHOP", "1")
+    hooks(client, url, "a")
+    now = notify.m.utcnow()
+    row = {"name": "Green", "price": 1500, "available": True, "back": time.time()}
+    cache = notify.m.ShopCache(id=1, offers={"12345": row}, checked=now, errors=0)
+    watch = notify.m.ShopWatch(sku="12345", name="Green", target=1600, restock=True)
+    sessions = app.dependency_overrides[database]()
+    db = next(sessions)
+    db.add_all([cache, watch])
+    db.commit()
+    sessions.close()
+    assert check() == 2
+    # Prices older than eight hours are neither sent nor taken as resolved.
+    change(notify.m.ShopCache, 1, checked=now - timedelta(hours=9))
+    assert check() == 0
+    change(notify.m.ShopCache, 1, checked=now)
+    assert check() == 0
+    # A higher price resolves the alert, so the next drop is news again.
+    change(notify.m.ShopCache, 1, offers={"12345": {**row, "price": 1900}})
+    assert check() == 0
+    change(notify.m.ShopCache, 1, offers={"12345": row})
+    assert check() == 1
+    assert len(received) == 2

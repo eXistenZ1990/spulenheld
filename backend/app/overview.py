@@ -89,7 +89,13 @@ def overview(user: Viewer, db: DB):
 
 
 def summarize(db, *, include_manual=False):
-    rules = db.get(m.Limits, 1) or Thresholds()
+    stored = db.get(m.Limits, 1)
+    # Without the row id, so forms can send the shown limits back.
+    rules = (
+        Thresholds.model_validate(stored, from_attributes=True)
+        if stored
+        else Thresholds()
+    )
     items = {p.id: p for p in db.scalars(select(m.Product))}
     stock: Counter[int] = Counter()
     materials: Counter[str] = Counter()

@@ -41,6 +41,9 @@ DEADLINE_SECONDS = 180
 MAX_REDIRECTS = 5
 CHECK_SECONDS = 3600
 WRITE_CHUNK = 2000
+# Waiting SQLite writers look again at most every 0.1 s. Without a longer gap
+# between chunks they can miss each one and fail with "database is locked".
+WRITE_PAUSE = 0.15
 # A feed with less than this share of its stored rows is treated as broken.
 SHRINK_LIMIT = 0.5
 DIAMETERS = (1.75, 2.85)
@@ -308,6 +311,23 @@ def counts(db: Session) -> dict[str, int]:
     return {source: count for source, count in db.execute(query)}
 
 
+def expected(db: Session, keys: dict[str, str]) -> dict[str, int]:
+    """Rows per source to compare a feed with.
+
+    An interrupted refresh leaves fewer rows than the last complete one had.
+    """
+    recorded = {
+        keys[s.url]: s.count
+        for s in db.scalars(select(m.CatalogSource))
+        if s.url in keys
+    }
+    present = counts(db)
+    return {
+        source: max(recorded.get(source, 0), present.get(source, 0))
+        for source in keys.values()
+    }
+
+
 def download(url: str, source: str, previous: int, force: bool) -> tuple:
     """Fetch and validate one source; on failure return None and the reason."""
     try:
@@ -328,8 +348,19 @@ def chunks(items: list, size: int = WRITE_CHUNK):
         yield items[start : start + size]
 
 
+def release(db: Session) -> None:
+    """Commit a chunk and give waiting writers their turn."""
+    db.commit()
+    time.sleep(WRITE_PAUSE)
+
+
 def store(db: Session, rows: list[dict]) -> None:
-    """Upsert by reference so unchanged entries keep their id and row."""
+    """Upsert by reference so unchanged entries keep their id and row.
+
+    Commits after each chunk: one transaction for the whole feed would lock
+    SQLite for seconds and hold up every save in the meantime. The caller
+    marks the sources as unsynced first, so an interrupted refresh is repeated.
+    """
     old = {r["ref"]: r for r in stored(db)}
     new = {r["ref"]: r for r in rows}
     gone = [r["id"] for ref, r in old.items() if ref not in new]
@@ -341,10 +372,13 @@ def store(db: Session, rows: list[dict]) -> None:
     added = [row for ref, row in new.items() if ref not in old]
     for ids in chunks(gone):
         db.execute(delete(m.CatalogEntry).where(m.CatalogEntry.id.in_(ids)))
+        release(db)
     for part in chunks(changed):
         db.execute(update(m.CatalogEntry), part)
+        release(db)
     for part in chunks(added):
         db.execute(insert(m.CatalogEntry), part)
+        release(db)
 
 
 def record(db: Session, url: str, message: str, count: int | None = None) -> None:
@@ -360,6 +394,16 @@ def record(db: Session, url: str, message: str, count: int | None = None) -> Non
     db.add(row)
 
 
+def unsynced(db: Session, fetched: list[str]) -> None:
+    """Make these sources due until their refresh is complete."""
+    db.execute(
+        update(m.CatalogSource)
+        .where(m.CatalogSource.url.in_(fetched))
+        .values(synced=None)
+    )
+    db.commit()
+
+
 def write(db: Session, configured: list[str], results: list[tuple]) -> None:
     keys = source_keys(configured)
     # A failed source keeps its previous rows.
@@ -367,9 +411,11 @@ def write(db: Session, configured: list[str], results: list[tuple]) -> None:
         [kept(db, keys[url]) if rows is None else rows for url, rows, _ in results]
     )
     try:
+        unsynced(db, [url for url, rows, _ in results if rows is not None])
         store(db, [row for rows in merged for row in rows])
-        for (url, _, message), rows in zip(results, merged, strict=True):
-            record(db, url, message, len(rows))
+        for (url, fetched, message), rows in zip(results, merged, strict=True):
+            # A failed source keeps the size of its last complete refresh.
+            record(db, url, message, None if fetched is None else len(rows))
         db.execute(
             delete(m.CatalogSource).where(m.CatalogSource.url.not_in(configured))
         )
@@ -394,10 +440,10 @@ def sync(db: Session, force: bool = False) -> bool:
         if not configured:
             return True  # disabled: keep the mirror, never clear it implicitly
         keys = source_keys(configured)
-        previous = counts(db)
+        previous = expected(db, keys)
         db.rollback()  # release the connection while downloading
         results = [
-            (url, *download(url, keys[url], previous.get(keys[url], 0), force))
+            (url, *download(url, keys[url], previous[keys[url]], force))
             for url in configured
         ]
         write(db, configured, results)

@@ -450,19 +450,34 @@ def _above_floor(mapper, connection, target) -> None:
         target.id = floor + 1
 
 
-def _raise_floor(mapper, connection, target) -> None:
-    if connection.dialect.name != "sqlite":
-        return
-    name = mapper.local_table.name
+def _reserve(connection, name: str, value: int) -> None:
     floor = _floor(connection, name)
     if floor is None:
-        connection.execute(insert(IdFloor).values(name=name, value=target.id))
-    elif target.id > floor:
+        connection.execute(insert(IdFloor).values(name=name, value=value))
+    elif value > floor:
         connection.execute(
-            update(IdFloor).where(IdFloor.name == name).values(value=target.id)
+            update(IdFloor).where(IdFloor.name == name).values(value=value)
         )
 
 
-for _model in (Brand, Product, Location):
+def _raise_floor(mapper, connection, target) -> None:
+    if connection.dialect.name == "sqlite":
+        _reserve(connection, mapper.local_table.name, target.id)
+
+
+FLOORED: tuple[type[Entity], ...] = (Brand, Product, Location)
+
+
+def reserve_ids(connection) -> None:
+    """Keep all ids in use reserved before a restore empties the tables."""
+    if connection.dialect.name != "sqlite":
+        return
+    for model in FLOORED:
+        top = connection.scalar(select(func.max(model.id)))
+        if top:
+            _reserve(connection, model.__tablename__, top)
+
+
+for _model in FLOORED:
     event.listen(_model, "before_insert", _above_floor)
     event.listen(_model, "after_delete", _raise_floor)

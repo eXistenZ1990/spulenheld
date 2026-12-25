@@ -83,9 +83,16 @@ async def conflict(request, exc):
     )
 
 
+def invalid_field(error) -> str | int:
+    """The field an error is about; checks across fields name it as message."""
+    if error["loc"] == ("body",) and error["type"] == "value_error":
+        return str(error["ctx"]["error"])
+    return error["loc"][-1]
+
+
 @app.exception_handler(RequestValidationError)
 async def invalid(request, exc):
-    return JSONResponse({"fields": [e["loc"][-1] for e in exc.errors()]}, 422)
+    return JSONResponse({"fields": [invalid_field(e) for e in exc.errors()]}, 422)
 
 
 @app.middleware("http")
@@ -238,6 +245,9 @@ def register(model, schema, output):
 
     @router.get(path, response_model=list[output], tags=[path])  # type: ignore[valid-type]
     def listing(db: DB, user: Viewer):
+        # The session forgets products nobody holds and would then load one per
+        # spool; keeping them here answers every lookup from memory.
+        _products = list(db.scalars(select(m.Product))) if model is m.Spool else []
         return [
             present(row, db)
             for row in db.scalars(select(model).order_by(model.id.desc()))

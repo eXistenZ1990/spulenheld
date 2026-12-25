@@ -86,12 +86,12 @@ class Product(Input):
             raise ValueError("diameter")
         if len({gtin(code) for code in self.barcodes}) != len(self.barcodes):
             raise ValueError("barcodes")
-        for low, high in [
-            (self.nozzle_min, self.nozzle_max),
-            (self.bed_min, self.bed_max),
+        for low, high, field in [
+            (self.nozzle_min, self.nozzle_max, "nozzle_max"),
+            (self.bed_min, self.bed_max, "bed_max"),
         ]:
             if low is not None and high is not None and low > high:
-                raise ValueError("range")
+                raise ValueError(field)
         return self
 
 

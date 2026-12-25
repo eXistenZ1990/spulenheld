@@ -161,6 +161,26 @@ def prepare_stock(client):
     )
 
 
+def test_invalid_ranges_name_their_field(client):
+    client.post("brands", json={"name": "B"})
+    product = {
+        "name": "Basic",
+        "brand_id": 1,
+        "material": "PETG",
+        "colors": ["#112233"],
+    }
+    for change, field in [
+        ({"nozzle_min": 250, "nozzle_max": 200}, "nozzle_max"),
+        ({"bed_min": 90, "bed_max": 60}, "bed_max"),
+        ({"diameter": 2}, "diameter"),
+    ]:
+        response = client.post("products", json={**product, **change})
+        assert response.status_code == 422
+        assert response.json() == {"fields": [field]}
+    channel = {"kind": "webhook", "name": "Hook", "target": "ftp://example.org"}
+    assert client.post("channels", json=channel).json() == {"fields": ["target"]}
+
+
 def test_overview(client):
     prepare_stock(client)
     info = client.get("overview").json()
@@ -697,3 +717,26 @@ def test_variant_watch_without_inventory(client, monkeypatch):
     monkeypatch.setattr(offers, "live", lambda cache: {})
     assert client.put(path, json={}).status_code == 204
     assert not client.get("offers").json()["watches"]
+
+
+def test_the_spool_list_needs_a_fixed_number_of_queries(client):
+    def queries():
+        seen = []
+        sessions = app.dependency_overrides[database]()
+        bind = next(sessions).get_bind()
+        sessions.close()
+
+        def count(conn, cursor, statement, *args):
+            seen.append(statement)
+
+        event.listen(bind, "before_cursor_execute", count)
+        assert client.get("spools").status_code == 200
+        event.remove(bind, "before_cursor_execute", count)
+        return len(seen)
+
+    prepare_stock(client)
+    few = queries()
+    spool = {"product_id": 1, "initial": 1000, "remaining": 500, "tare": 200}
+    for _ in range(10):
+        assert client.post("spools", json=spool).status_code == 201
+    assert queries() == few

@@ -222,6 +222,24 @@ def watch(sku: str, body: Watch, db: DB, user: Editor) -> None:
         reports.changed()
 
 
+def undecided_alerts(db) -> set[str]:
+    """Shop alerts that missing or old prices neither confirm nor resolve.
+
+    Without them every shop outage would send the same alerts once more.
+    """
+    rows = live(db.get(m.ShopCache, 1))
+    out = set()
+    for watch in db.scalars(select(m.ShopWatch)):
+        row = rows.get(watch.sku)
+        if row and not row.get("stale"):
+            continue
+        if watch.target:
+            out.add(f"price:bambu:{watch.sku}")
+        if watch.restock and row:
+            out.add(f"restock:bambu:{watch.sku}:{row['back']}")
+    return out
+
+
 def shop_alerts(db, english):
     watched = list(db.scalars(select(m.ShopWatch)))
     if not watched:

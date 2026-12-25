@@ -169,6 +169,9 @@ def check(obj):
 def sequences(db) -> dict[str, tuple[int, bool]]:
     """Point PostgreSQL id sequences past the highest stored id.
 
+    They never move back, so labels printed for places the backup does not
+    know cannot lead to new ones.
+
     Returns the previous positions so a failed restore can put them back:
     sequence changes are not undone by a rollback.
     """
@@ -187,9 +190,10 @@ def sequences(db) -> dict[str, tuple[int, bool]]:
         ).one()
         previous[name] = (last, called)
         top = db.scalar(text(f"SELECT COALESCE(MAX(id), 0) FROM {t.name}"))
+        following = max(top + 1, last + 1 if called else last)
         db.execute(
             text("SELECT setval(CAST(:name AS regclass), :value, false)"),
-            {"name": name, "value": top + 1},
+            {"name": name, "value": following},
         )
     return previous
 
@@ -278,8 +282,9 @@ def restore_data(db, raw):
             save(db)
             previous: dict[str, tuple[int, bool]] = {}
             try:
+                m.reserve_ids(db.connection())
                 for t in reversed(Base.metadata.sorted_tables):
-                    if t.name not in MIRRORED:
+                    if t.name not in MIRRORED and t.name != m.IdFloor.__tablename__:
                         db.execute(t.delete())
                 for t in tables():
                     # check() allows only tables in LATER to be missing.
