@@ -103,6 +103,79 @@ def test_only_older_backups_may_lack_empties(client):
     assert client.get("empties").json() == []
 
 
+def spool(client, **changes):
+    if not client.get("products").json():
+        client.post("brands", json={"name": "B", "tare": 250})
+        client.post(
+            "products",
+            json={
+                "brand_id": 1,
+                "name": "P",
+                "material": "PETG",
+                "colors": ["#112233"],
+            },
+        )
+    body = {"product_id": 1, "initial": 1000, "remaining": 1000, "tare": 180}
+    response = client.post("spools", json=body | changes)
+    assert response.status_code == 201
+    return response.json()["id"], body
+
+
+def named(client, sid):
+    return client.get(f"spools/{sid}").json()["empty_spool"]
+
+
+def test_a_spool_keeps_the_name_of_its_empty_spool(client):
+    add(client)
+    sid, body = spool(client, empty_spool=" Printed PETG ")
+    assert named(client, sid) == "Printed PETG"
+    # Like the weight, the name is a copy.
+    client.put("empties/1", json=PRINTED | {"name": "Renamed"})
+    client.delete("empties/1")
+    assert named(client, sid) == "Printed PETG"
+    client.put(f"spools/{sid}", json=body | {"empty_spool": ""})
+    assert named(client, sid) == ""
+    other, _ = spool(client)
+    assert named(client, other) == ""
+
+
+def test_clients_without_the_field_keep_the_name_while_the_weight_stays(client):
+    # The Android app does not know the field.
+    sid, body = spool(client, empty_spool="Printed PETG")
+    assert client.put(f"spools/{sid}", json=body | {"remaining": 500}).is_success
+    assert named(client, sid) == "Printed PETG"
+    edit = {
+        "operation": "00000000-0000-0000-0000-000000000001",
+        "spool_id": sid,
+        "spool": body | {"notes": "synced"},
+    }
+    assert client.post("mobile/sync", json=edit).is_success
+    assert named(client, sid) == "Printed PETG"
+    # Another weight means another empty spool.
+    assert client.put(f"spools/{sid}", json=body | {"tare": 250}).is_success
+    assert named(client, sid) == ""
+
+
+@pytest.mark.parametrize("fmt", ["csv", "json"])
+def test_exports_carry_the_name_of_the_empty_spool(client, fmt):
+    sid, _ = spool(client, empty_spool="Printed PETG")
+    raw = client.get(f"export/{fmt}").content
+    url = f"import/{fmt}?preview=false"
+    assert client.post(url, headers=BINARY, content=raw).status_code == 200
+    assert named(client, sid + 1) == "Printed PETG"
+
+
+def test_backups_keep_the_name_and_may_lack_the_column(client):
+    sid, _ = spool(client, empty_spool="Printed PETG")
+    obj = unpack(client)
+    assert restore(client, obj) == 200
+    assert named(client, sid) == "Printed PETG"
+    for row in obj["tables"]["spools"]:
+        del row["empty_spool"]
+    assert restore(client, obj) == 200
+    assert named(client, sid) == ""
+
+
 def test_migration_adds_and_drops_empties(tmp_path):
     database = tmp_path / "migrate.db"
 

@@ -42,6 +42,21 @@ const own = () => field(/^Eigene Leerspule/);
 const type = (input: HTMLElement, value: string) =>
   fireEvent.change(input, { target: { value } });
 
+/** Collects what the form sends to the server. */
+function record() {
+  const sent: Record<string, unknown>[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_url: string, init?: RequestInit) => {
+      sent.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify(printed), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }),
+  );
+  return sent;
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -75,23 +90,52 @@ it("releases the own empty spool when the weight is typed in", () => {
   expect(tare().value).toBe("190");
 });
 
-it("never shows a weight as chosen that the form would not save", () => {
+const chosen = () =>
+  (own() as unknown as HTMLSelectElement).selectedOptions[0].text;
+
+it("shows what the form saves when the list changes meanwhile", () => {
   const { refresh } = show([printed]);
   type(own(), "7");
   // Another tab corrects the entry while the form is open.
   refresh([{ ...printed, tare: 190 }]);
-  expect(own().value).toBe("");
+  expect(chosen()).toBe("Printed PETG (180 g)");
   expect(tare().value).toBe("180");
   type(own(), "7");
+  expect(chosen()).toBe("Printed PETG (190 g)");
   expect(tare().value).toBe("190");
+  refresh([]);
+  expect(chosen()).toBe("Printed PETG (190 g)");
 });
 
-it("follows the brand again once the chosen entry is deleted", () => {
-  const { refresh } = show([printed]);
+const stored = {
+  id: 3,
+  product_id: 1,
+  initial: 1000,
+  remaining: 640,
+  tare: 180,
+  empty_spool: "Printed PETG",
+  status: "active",
+};
+
+it("opens a stored spool with its own empty spool chosen", () => {
+  show([printed], "spools", stored);
+  expect(own().value).toBe("7");
+  // Without it, the brand's spool is the best guess.
+  type(own(), "");
+  expect(tare().value).toBe("200");
+});
+
+it("saves the name with the weight and drops it with a typed weight", async () => {
+  const sent = record();
+  show([printed], "spools", { ...stored, tare: 200, empty_spool: "" });
   type(own(), "7");
-  refresh([]);
-  type(field(/^Filament \*/), "2");
-  expect(tare().value).toBe("250");
+  fireEvent.click(screen.getByText("Speichern"));
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({ tare: 180, empty_spool: "Printed PETG" });
+  type(tare(), "185");
+  fireEvent.click(screen.getByText("Speichern"));
+  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[1]).toMatchObject({ tare: 185, empty_spool: "" });
 });
 
 it("keeps the remaining weight of a stored spool that is not weighed", () => {
@@ -117,16 +161,7 @@ it("links to the list without leaving the form when there is no entry", () => {
 });
 
 it("asks for the weight of a new empty spool instead of assuming zero", async () => {
-  const sent: Record<string, unknown>[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (_url: string, init?: RequestInit) => {
-      sent.push(JSON.parse(String(init?.body)));
-      return new Response(JSON.stringify(printed), {
-        headers: { "Content-Type": "application/json" },
-      });
-    }),
-  );
+  const sent = record();
   show([], "empties");
   expect(tare().value).toBe("");
   expect(tare().required).toBe(true);

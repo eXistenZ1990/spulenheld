@@ -56,9 +56,9 @@ Nachfüllsets auf selbst gedruckten Spulen haben ein anderes Leergewicht als die
 
 Im Spulenformular übernimmt die Auswahl **Eigene Leerspule** das Gewicht in das Feld **Leergewicht (g)**. Die Auswahl bleibt bestehen, wenn du danach ein anderes Filament wählst. Ein von Hand eingetragenes Leergewicht hebt sie auf. **Leerspulen verwalten** öffnet die Liste in einem neuen Tab, deine Eingaben im Formular bleiben erhalten.
 
-Die Spule speichert nur das Gewicht. Änderst du später eine Leerspule in der Liste, bleiben vorhandene Spulen unverändert. Bei einer schon gewogenen Spule ändert ein neues Leergewicht das Restgewicht nicht. Trage dazu im selben Formular auch das Bruttogewicht ein.
+Die Spule speichert Name und Gewicht der Leerspule. Beides steht in den Spulendetails unter **Leerspule** und **Leergewicht (g)**. Änderst oder löschst du später eine Leerspule in der Liste, bleiben vorhandene Spulen unverändert. Spulen, deren Leerspule du vor dieser Funktion ausgewählt hast, zeigen den Namen, sobald du sie einmal neu auswählst und speicherst. Bei einer schon gewogenen Spule ändert ein neues Leergewicht das Restgewicht nicht. Trage dazu im selben Formular auch das Bruttogewicht ein.
 
-Legst du eine Bambu-Spule aus dem RFID-Tag an, gilt zunächst das Leergewicht der Marke. Öffne die Spule danach mit **Bearbeiten** und wähle deine Leerspule aus. In der Android-App trägst du das Leergewicht von Hand ein, dort fehlt die Auswahl.
+Legst du eine Bambu-Spule aus dem RFID-Tag an, gilt zunächst das Leergewicht der Marke. Öffne die Spule danach mit **Bearbeiten** und wähle deine Leerspule aus. In der Android-App trägst du das Leergewicht von Hand ein, dort fehlen Auswahl und Name. Änderst du dort das Leergewicht, entfällt der gespeicherte Name.
 
 ### Wiegen
 

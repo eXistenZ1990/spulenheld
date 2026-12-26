@@ -78,9 +78,17 @@ test("set up a fresh test installation, create and move a spool", async ({
   await expect(page.getByLabel("Leergewicht (g)")).toHaveValue("180");
   await expect(page.getByLabel("Restgewicht (g)")).toHaveValue("1000");
   await save();
+  // The name stays with the spool and is chosen again when editing.
+  const details = page.locator("dl");
+  await expect(details.getByText("Leerspule", { exact: true })).toBeVisible();
+  await expect(details.getByText("Gedruckt PETG")).toBeVisible();
   await click("Bearbeiten");
+  await expect(
+    page.getByLabel("Eigene Leerspule").locator("option:checked"),
+  ).toHaveText("Gedruckt PETG (180 g)");
   await page.getByLabel("Lagerort").selectOption({ index: 1 });
   await save();
+  await expect(details.getByText("Gedruckt PETG")).toBeVisible();
   await page.reload();
   await expect(page.getByText("Box 1", { exact: true })).toBeVisible();
   expect(

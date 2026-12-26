@@ -331,6 +331,8 @@ class Spool(Entity):
     slot_id: M[int | None] = col(ForeignKey("slots.id"), unique=True)
     initial: M[float]
     tare: M[float]
+    # Name of the own empty spool the tare was taken from, a copy like the tare.
+    empty_spool: M[str] = col(default="", server_default="")
     remaining: M[float]
     purchased: M[date | None]
     opened: M[date | None]

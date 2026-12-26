@@ -91,13 +91,9 @@ export function Editor({
     ),
   }));
   const [gross, weigh] = useState("");
-  // The own empty spool picked in this form, with the tare that applies
-  // without it. Only its weight is stored with the spool.
-  const [picked, setOwn] = useState<{ id: string; tare: Value } | null>(null);
-  // An entry changed or deleted in another tab no longer matches the weight
-  // in the form, so it does not count as chosen and can be picked again.
-  const entry = picked && lookup(data, "empties", picked.id);
-  const own = entry && Number(entry.tare) === Number(v.tare) ? picked : null;
+  // The tare that applies again once the own empty spool is deselected; unknown
+  // for a stored spool, where the brand's tare takes its place.
+  const [without, setWithout] = useState<Value>(null);
   // While a catalog entry is taken over, the form is locked so the result
   // cannot overwrite newer input or be saved half-applied.
   const [picking, setPicking] = useState(false);
@@ -151,16 +147,20 @@ export function Editor({
     },
   });
 
+  function brandTare(productId: Value): Value {
+    const product = lookup(data, "products", productId);
+    return lookup(data, "brands", product?.brand_id ?? null)?.tare ?? 0;
+  }
   function change(key: string, value: string) {
     const update: Row = { [key]: value };
     if (key === "product_id" && !edit) {
       const product = lookup(data, "products", value);
-      const tare = lookup(data, "brands", product?.brand_id ?? null)?.tare ?? 0;
-      if (own) setOwn({ ...own, tare });
+      const tare = brandTare(value);
+      if (v.empty_spool) setWithout(tare);
       else update.tare = tare;
       update.price = product?.price ?? null;
     }
-    if (key === "tare") setOwn(null);
+    if (key === "tare") update.empty_spool = "";
     // A new spool is full, so its remaining weight follows the initial one.
     // An existing spool keeps its measured weight.
     if (
@@ -180,21 +180,20 @@ export function Editor({
       : {};
   }
   function chooseEmpty(id: string) {
-    const without = own ? own.tare : v.tare;
     const empty = lookup(data, "empties", id);
-    const tare = empty ? empty.tare : without;
-    setOwn(empty ? { id, tare: without } : null);
-    set({ ...v, tare, ...weighed(tare) });
+    if (empty && !v.empty_spool) setWithout(v.tare);
+    const tare = empty ? empty.tare : (without ?? brandTare(v.product_id));
+    set({ ...v, tare, empty_spool: empty?.name ?? "", ...weighed(tare) });
   }
   function pick(choice: CatalogPick) {
     weigh("");
-    if (own) setOwn({ ...own, tare: choice.tare });
+    setWithout(choice.tare);
     set((prev) => ({
       ...prev,
       product_id: choice.product_id,
       initial: choice.initial,
       remaining: choice.initial,
-      tare: own ? prev.tare : choice.tare,
+      tare: prev.empty_spool ? prev.tare : choice.tare,
       price: choice.price,
     }));
   }
@@ -302,7 +301,9 @@ export function Editor({
       </label>
     );
   }
-  const cutoff = k === "spools" ? 6 : k === "products" ? 9 : keys.length;
+  // The empty spool has a choice of its own next to the gross weight.
+  const shown = keys.filter((key) => key !== "empty_spool");
+  const cutoff = k === "spools" ? 6 : k === "products" ? 9 : shown.length;
   return (
     <>
       {k === "spools" && !row && (
@@ -322,7 +323,7 @@ export function Editor({
       >
         <fieldset disabled={picking} className="contents">
           <div className="pair">
-            {keys.slice(0, cutoff).map(field)}
+            {shown.slice(0, cutoff).map(field)}
             {k === "spools" && (
               <label>
                 {t("gross")}
@@ -349,16 +350,17 @@ export function Editor({
             {k === "spools" && (
               <EmptyChoice
                 empties={data.empties}
-                chosen={own?.id ?? ""}
+                name={String(v.empty_spool ?? "")}
+                tare={Number(v.tare)}
                 onChoose={chooseEmpty}
               />
             )}
           </div>
           {k === "products" && <p>{t("minimumHint")}</p>}
-          {keys.length > cutoff && (
+          {shown.length > cutoff && (
             <details>
               <summary>{t("more")}</summary>
-              <div className="pair">{keys.slice(cutoff).map(field)}</div>
+              <div className="pair">{shown.slice(cutoff).map(field)}</div>
             </details>
           )}
           {mutation.error && <p role="alert">{mutation.error.message}</p>}

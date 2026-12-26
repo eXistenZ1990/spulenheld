@@ -114,6 +114,9 @@ class Spool(Input):
     location_id: int | None = None
     initial: float = Field(gt=0, le=1e7)
     tare: Weight
+    empty_spool: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=150)
+    ] = ""
     remaining: Weight
     purchased: date | None = None
     opened: date | None = None

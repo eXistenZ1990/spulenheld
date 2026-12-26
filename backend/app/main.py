@@ -187,6 +187,10 @@ def register(model, schema, output):
                 if key not in body.model_fields_set:
                     values.pop(key, None)
                     setattr(body, key, getattr(row, key))
+            # Clients that do not know the empty spool's name keep it as long as
+            # they keep its weight.
+            if "empty_spool" not in body.model_fields_set and body.tare == row.tare:
+                values.pop("empty_spool")
         changes = []
         # Drying rules compare the dates before and after this save.
         before = (

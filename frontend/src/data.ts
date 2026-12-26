@@ -24,7 +24,7 @@ export type Row = Record<string, Value>;
 export type Inventory = Record<Section, Row[]>;
 export const fields = {
   spools:
-    "product_id location_id initial remaining tare status price purchased supplier batch opened dried nfc_id tray_uuid tag_uid notes",
+    "product_id location_id initial remaining tare empty_spool status price purchased supplier batch opened dried nfc_id tray_uuid tag_uid notes",
   products:
     "brand_id name material variant color_name colors diameter density minimum shop price barcodes nozzle_min nozzle_max bed_min bed_max drying_temp drying_hours tray_info_idx image_url notes",
   brands: "name tare website",
@@ -97,6 +97,7 @@ const labels: Record<string, string> = {
   emptiesHint:
     "Leergewichte eigener Spulen, etwa selbst gedruckter für Nachfüllsets. Beim Anlegen oder Bearbeiten einer Spule übernimmst du sie per Auswahl. Spätere Änderungen hier gelten nicht für bereits gespeicherte Spulen.|Weights of your own empty spools, such as printed ones for refills. Pick them when adding or editing a spool. Later changes here do not affect spools already saved.",
   ownEmpty: "Eigene Leerspule|Own empty spool",
+  empty_spool: "Leerspule|Empty spool",
   pickEmpty: "Leergewicht übernehmen …|Take over its weight …",
   manageEmpties: "Leerspulen verwalten|Manage empty spools",
   firstEmpty:
