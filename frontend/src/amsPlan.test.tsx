@@ -8,6 +8,7 @@ const demand = { id: 1, material: "PLA", color: "FF0000", used: 40 };
 const large = { ...demand, id: 2, used: 200 };
 const product = { id: 1, material: "pla", colors: ["#ff0000"], diameter: 1.75 };
 const data = {
+  empties: [],
   brands: [],
   locations: [],
   products: [product],

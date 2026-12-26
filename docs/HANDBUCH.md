@@ -50,6 +50,18 @@ Die Detailseite zeigt Füllstand, Position, Restlänge und den Gewichtsverlauf m
 
 Beim Anlegen einer Spule steht oben der **Filament-Katalog**. Erst den Hersteller wählen, dann die Filamentart (etwa „PLA Basic“ oder „PETG HF“) und zuletzt die Farbe anklicken. Wer den Namen schon kennt, kann stattdessen ein paar Wörter suchen, etwa „PLA Matte Schwarz“, und den Treffer anklicken. Gängige deutsche Farbnamen werden dabei ins Englische der Kataloge übersetzt. Das neue Filament heißt wie die Filamentart, die Farbe steht im Farbnamen. Spulenheld legt Marke und Filament an, falls sie noch fehlen, und füllt Filament, Nettogewicht und Leergewicht im Formular aus. Danach nur noch Lagerort und Kaufdaten ergänzen und speichern. Ist ein Filament nicht im Katalog, führt **Filament manuell anlegen** zum bisherigen Formular. Der Katalog wird täglich aus der Open Filament Database und SpoolmanDB aktualisiert.
 
+### Eigene Leerspulen
+
+Nachfüllsets auf selbst gedruckten Spulen haben ein anderes Leergewicht als die Spule des Herstellers. Unter **Marken → Leerspulen → Leerspule anlegen** hinterlegst du einmal Name und Gewicht, etwa „Gedruckt PETG“ mit 180 g. Bleibt vom Nachfüllset ein Kern auf der Spule, wiege ihn mit.
+
+Im Spulenformular übernimmt die Auswahl **Eigene Leerspule** das Gewicht in das Feld **Leergewicht (g)**. Die Auswahl bleibt bestehen, wenn du danach ein anderes Filament wählst. Ein von Hand eingetragenes Leergewicht hebt sie auf. **Leerspulen verwalten** öffnet die Liste in einem neuen Tab, deine Eingaben im Formular bleiben erhalten.
+
+Die Spule speichert nur das Gewicht. Änderst du später eine Leerspule in der Liste, bleiben vorhandene Spulen unverändert. Bei einer schon gewogenen Spule ändert ein neues Leergewicht das Restgewicht nicht. Trage dazu im selben Formular auch das Bruttogewicht ein.
+
+Legst du eine Bambu-Spule aus dem RFID-Tag an, gilt zunächst das Leergewicht der Marke. Öffne die Spule danach mit **Bearbeiten** und wähle deine Leerspule aus. In der Android-App trägst du das Leergewicht von Hand ein, dort fehlt die Auswahl.
+
+### Wiegen
+
 Zum Wiegen die Spule mit Leerspule auf die Waage legen und das **Bruttogewicht** eintragen. Spulenheld zieht das Leergewicht ab und speichert das Restgewicht. Den Lagerort wählt man im Formular oder durch Scannen des Lagerort-Etiketts in der App.
 
 ## Filamente und Lagerorte

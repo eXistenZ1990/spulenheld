@@ -15,6 +15,7 @@ const spool = (id: number, status = "active", remaining = 500) => ({
   remaining,
 });
 const data: Inventory = {
+  empties: [],
   brands: [],
   locations: [],
   products: [{ id: 1, name: "Basic", material: "PLA" }],

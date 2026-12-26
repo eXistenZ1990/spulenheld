@@ -17,6 +17,7 @@ const job: Job = {
   grams: 0,
 };
 const data = {
+  empties: [],
   brands: [],
   locations: [],
   products: [{ id: 1, name: "Basic", material: "PLA" }],

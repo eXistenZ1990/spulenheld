@@ -57,6 +57,12 @@ class Brand(Input):
     tare: Weight = 0
 
 
+class EmptySpool(Input):
+    name: Name
+    tare: float = Field(gt=0, le=1e7)
+    notes: str = ""
+
+
 class Product(Input):
     brand_id: int
     name: Name
@@ -135,6 +141,10 @@ class SpoolEdit(SpoolIn):
 
 
 class BrandOut(Brand):
+    id: int
+
+
+class EmptySpoolOut(EmptySpool):
     id: int
 
 

@@ -11,6 +11,7 @@ it("subtracts the selected brand tare and rejects a negative result", () => {
         <Editor
           data={{
             products: [{ id: 1, brand_id: 1, name: "PLA" }],
+            empties: [],
             brands: [{ id: 1, tare: 200 }],
             locations: [],
             spools: [],
@@ -57,6 +58,7 @@ it("sends product barcodes as a list of codes", async () => {
         <Editor
           data={{
             products: [],
+            empties: [],
             brands: [{ id: 1, name: "Brand", tare: 0 }],
             locations: [],
             spools: [],
@@ -88,7 +90,13 @@ it("does not copy barcodes to a duplicated product", () => {
     <MemoryRouter>
       <QueryClientProvider client={new QueryClient()}>
         <Editor
-          data={{ products: [], brands: [], locations: [], spools: [] }}
+          data={{
+            products: [],
+            empties: [],
+            brands: [],
+            locations: [],
+            spools: [],
+          }}
           row={{ id: 1, name: "Basic", barcodes: ["4012345678901"] }}
           copy
           k="products"
@@ -118,6 +126,7 @@ it("leaves unchanged barcodes out of a product edit", async () => {
         <Editor
           data={{
             products: [],
+            empties: [],
             brands: [{ id: 1, name: "Brand", tare: 0 }],
             locations: [],
             spools: [],
@@ -159,6 +168,7 @@ it("tells the server which weight a spool edit was loaded with", async () => {
         <Editor
           data={{
             products: [{ id: 1, brand_id: 1, name: "PLA" }],
+            empties: [],
             brands: [{ id: 1, tare: 200 }],
             locations: [],
             spools: [],
@@ -196,6 +206,7 @@ function spoolForm(row?: Row) {
         <Editor
           data={{
             products: [{ id: 1, brand_id: 1, name: "PLA" }],
+            empties: [],
             brands: [{ id: 1, tare: 80 }],
             locations: [],
             spools: [],
@@ -246,6 +257,7 @@ it("keeps the weight it was opened with when live data changes", async () => {
   );
   const data = {
     products: [{ id: 1, brand_id: 1, name: "PLA" }],
+    empties: [],
     brands: [{ id: 1, tare: 200 }],
     locations: [],
     spools: [],
@@ -296,6 +308,7 @@ it("changes only the first color of a multicolor filament", () => {
         <Editor
           data={{
             products: [],
+            empties: [],
             brands: [{ id: 1, tare: 0 }],
             locations: [],
             spools: [],
@@ -327,6 +340,7 @@ it("never offers a place inside the edited one as its parent", () => {
         <Editor
           data={{
             products: [],
+            empties: [],
             brands: [],
             spools: [],
             locations: [

@@ -26,6 +26,7 @@ import {
   ChevronRight,
   Layers3,
   Tag,
+  CircleDashed,
   Warehouse,
   LogOut,
   Search,
@@ -93,6 +94,7 @@ const icons = {
   products: Layers3,
   brands: Tag,
   locations: Warehouse,
+  empties: CircleDashed,
 };
 function Logo() {
   return (
@@ -335,7 +337,13 @@ function Summary({ data, k, r }: { data: Inventory; k: Section; r: Row }) {
       </span>
       <div className="grow min-w-0">
         <b>{title(data, k, r)}</b>
-        <p>{k === "locations" ? r.description : r.website}</p>
+        <p>
+          {k === "locations"
+            ? r.description
+            : k === "empties"
+              ? [grams(Number(r.tare)), r.notes].filter(Boolean).join(" · ")
+              : r.website}
+        </p>
       </div>
       {(k === "locations" || k === "brands") && (
         <div className="category-total">
@@ -579,12 +587,29 @@ function Page({
   const Icon = icons[k];
   return (
     <>
+      {k === "empties" && (
+        <Link className="flex gap-2 items-center mb-5" to="/brands">
+          <ArrowLeft size={17} />
+          {t("brands")}
+        </Link>
+      )}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <h1>
           {t(k)} <small>{rows.length}</small>
         </h1>
-        {write && add}
+        <div className="flex gap-2 flex-wrap">
+          {k === "brands" && (
+            <Button asChild variant="secondary">
+              <Link to="/empties">
+                <CircleDashed size={18} />
+                {t("empties")}
+              </Link>
+            </Button>
+          )}
+          {write && add}
+        </div>
       </div>
+      {k === "empties" && <p>{t("emptiesHint")}</p>}
       {k === "spools" && (
         <p>
           {t("total")} ·{" "}
@@ -768,6 +793,8 @@ function App() {
             {t("dashboard")}
           </NavLink>
           {sections.map((k) => {
+            // A short list, reached from the brands and the spool form.
+            if (k === "empties") return null;
             const Icon = icons[k];
             return (
               <NavLink

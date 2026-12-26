@@ -39,7 +39,7 @@ it("shows a place next to the many spools stored in it", () => {
   }));
   const products = [{ id: 1, name: "Basic", material: "PLA", colors: [] }];
   const locations = [{ id: 7, name: "Regal A", parent_id: null }];
-  search({ brands: [], products, spools, locations }, "regal a");
+  search({ empties: [], brands: [], products, spools, locations }, "regal a");
   const paths = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
   expect(paths).toContain("/locations/7");
   expect(paths.length).toBeLessThan(50);
@@ -47,6 +47,9 @@ it("shows a place next to the many spools stored in it", () => {
 });
 
 it("finds the shopping list like every other page", () => {
-  search({ brands: [], products: [], spools: [], locations: [] }, "einkauf");
+  search(
+    { empties: [], brands: [], products: [], spools: [], locations: [] },
+    "einkauf",
+  );
   expect(screen.getByRole("link").getAttribute("href")).toBe("/shopping");
 });

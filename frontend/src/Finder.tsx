@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, Search, X, MapPin, Tag, Compass } from "lucide-react";
+import {
+  ArrowUpRight,
+  Search,
+  X,
+  MapPin,
+  Tag,
+  CircleDashed,
+  Compass,
+} from "lucide-react";
 import {
   grams,
   lookup,
@@ -63,6 +71,8 @@ function results(data: Inventory, query: string) {
           />
         ) : key === "brands" ? (
           <Tag />
+        ) : key === "empties" ? (
+          <CircleDashed />
         ) : (
           <MapPin />
         ),

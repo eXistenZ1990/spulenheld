@@ -50,7 +50,13 @@ const catalog = {
   models,
 };
 const empty = { printers: [], removed: [], discovery: false };
-const inventory = { locations: [], brands: [], products: [], spools: [] };
+const inventory = {
+  locations: [],
+  empties: [],
+  brands: [],
+  products: [],
+  spools: [],
+};
 
 type Call = { url: string; init?: RequestInit };
 

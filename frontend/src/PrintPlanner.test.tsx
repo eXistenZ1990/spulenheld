@@ -31,6 +31,7 @@ it("uses stock, reserve, drying and price when planning without changing spools"
         limits={{ reserve_pct: 20, reserve_grams: 15 }}
         dry={[0]}
         data={{
+          empties: [],
           brands: [],
           locations: [],
           products: [

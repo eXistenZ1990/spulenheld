@@ -44,6 +44,13 @@ test("set up a fresh test installation, create and move a spool", async ({
   await click("Marke anlegen");
   await page.getByLabel("Name").fill("TestBrand");
   await save();
+  // A printed empty spool for refills, reached from the brands.
+  await click("Marken");
+  await click("Leerspulen");
+  await click("Leerspule anlegen");
+  await page.getByLabel("Name").fill("Gedruckt PETG");
+  await page.getByLabel("Leergewicht (g)").fill("180");
+  await save();
   await click("Filamente");
   await click("Filament anlegen");
   await page.getByLabel(/Marke/).selectOption({ index: 1 });
@@ -64,6 +71,12 @@ test("set up a fresh test installation, create and move a spool", async ({
   await page
     .getByRole("combobox", { name: "Filament *", exact: true })
     .selectOption({ index: 1 });
+  await page
+    .getByLabel("Eigene Leerspule")
+    .selectOption("Gedruckt PETG (180 g)");
+  await page.getByLabel("Bruttogewicht (g)").fill("1180");
+  await expect(page.getByLabel("Leergewicht (g)")).toHaveValue("180");
+  await expect(page.getByLabel("Restgewicht (g)")).toHaveValue("1000");
   await save();
   await click("Bearbeiten");
   await page.getByLabel("Lagerort").selectOption({ index: 1 });

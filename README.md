@@ -49,11 +49,11 @@ F1, F2 usw. bezeichnen die Filamente aus Bambu Studio. Für jedes Filament gilt 
 
 ## Datenaustausch
 
-Unter **Daten & Sicherung** CSV oder JSON exportieren. Der Bestandsexport enthält Marken, Filamente, Lagerorte und Spulen. Konten, Drucker, Slot-Zuordnungen und Historie sind Teil der Sicherung. CSV verwendet UTF-8, Kommas und die Spalte kind für die Datensatzart. Eine exportierte Datei dient als Vorlage.
+Unter **Daten & Sicherung** CSV oder JSON exportieren. Der Bestandsexport enthält Marken, Filamente, Lagerorte, Spulen und eigene Leerspulen. Konten, Drucker, Slot-Zuordnungen und Historie sind Teil der Sicherung. CSV verwendet UTF-8, Kommas und die Spalte kind für die Datensatzart. Eine exportierte Datei dient als Vorlage.
 
 Für Spoolman die JSON-Liste aus GET /api/v1/spool inklusive der verschachtelten Filament- und Herstellerdaten speichern und **Spoolman JSON** auswählen. Siehe [Spoolman-API](https://github.com/Donkie/Spoolman/blob/master/spoolman/api/v1/spool.py). Fehlt ein Restgewicht, wird es aus Anfangsgewicht und Verbrauch berechnet. Fehlende Angaben wie Farbe und Dichte prüfen.
 
-**Datei prüfen** testet den Import ohne Übernahme. **Import übernehmen** fügt die Daten in einer Transaktion hinzu. Der Import vergibt neue IDs und verknüpft bestehende gleichnamige Marken. Wiederholte Importe können weitere Spulen erzeugen. Doppelte RFID- oder NFC-Kennungen führen zum Abbruch. Maximale Dateigröße 10 MB. Vor einem größeren Import eine Sicherung anlegen.
+**Datei prüfen** testet den Import ohne Übernahme. **Import übernehmen** fügt die Daten in einer Transaktion hinzu. Der Import vergibt neue IDs und verwendet bestehende gleichnamige Marken und Leerspulen. Wiederholte Importe können weitere Spulen erzeugen. Doppelte RFID- oder NFC-Kennungen führen zum Abbruch. Maximale Dateigröße 10 MB. Vor einem größeren Import eine Sicherung anlegen.
 
 ## Verschlüsselte Sicherungen
 

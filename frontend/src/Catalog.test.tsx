@@ -246,6 +246,7 @@ it("locks the spool form until the picked entry is applied", async () => {
       { id: 1, brand_id: 1, name: "Old", price: 39.99 },
       { id: 4, brand_id: 1, name: "Charcoal from catalog", price: 19.9 },
     ],
+    empties: [],
     brands: [{ id: 1, tare: 200 }],
     locations: [],
     spools: [],
@@ -266,6 +267,30 @@ it("locks the spool form until the picked entry is applied", async () => {
   expect((screen.getByLabelText(/Leergewicht/) as HTMLInputElement).value).toBe(
     "250",
   );
+});
+
+it("keeps an own empty spool when a catalog entry is picked later", async () => {
+  stub(respond);
+  const data = {
+    products: [{ id: 4, brand_id: 1, name: "Charcoal", price: 19.9 }],
+    brands: [{ id: 1, tare: 200 }],
+    locations: [],
+    spools: [],
+    empties: [{ id: 7, name: "Printed", tare: 180 }],
+  };
+  show(<Editor data={data} copy={false} k="spools" />);
+  const own = screen.getByLabelText(/^Eigene Leerspule/) as HTMLSelectElement;
+  const tare = screen.getByLabelText(/^Leergewicht/) as HTMLInputElement;
+  fireEvent.change(own, { target: { value: "7" } });
+  fireEvent.click(await search("charcoal"));
+  const product = screen.getByRole("combobox", { name: "Filament *" });
+  await vi.waitFor(() =>
+    expect((product as HTMLSelectElement).value).toBe("4"),
+  );
+  expect(tare.value).toBe("180");
+  // Without it, the weight from the catalog applies.
+  fireEvent.change(own, { target: { value: "" } });
+  expect(tare.value).toBe("250");
 });
 
 it("waits for the first download and offers a retry on errors", async () => {

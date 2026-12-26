@@ -97,6 +97,19 @@ summary {
   font-size: 0.88rem;
   font-weight: 600;
 }
+/* The link below the choice must not stretch the field beside it. */
+.editor .pair {
+  align-items: start;
+}
+.empty-choice {
+  display: grid;
+  gap: 7px;
+  align-content: start;
+}
+.empty-choice a {
+  font-size: 0.88rem;
+  text-decoration: underline;
+}
 summary {
   display: list-item;
   padding-bottom: 15px;

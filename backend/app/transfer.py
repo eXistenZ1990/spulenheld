@@ -20,6 +20,14 @@ types: dict[str, tuple[type[m.Entity], type[s.Input]]] = {
     "locations": (m.Location, s.Location),
     "products": (m.Product, s.Product),
     "spools": (m.Spool, s.Spool),
+    "empties": (m.EmptySpool, s.EmptySpool),
+}
+# Kinds that exports of older versions lack.
+LATER = frozenset({"empties"})
+# Kinds with unique names: an import reuses the entry instead of adding one.
+NAMED: dict[str, type[m.Brand] | type[m.EmptySpool]] = {
+    "brands": m.Brand,
+    "empties": m.EmptySpool,
 }
 Format = Literal["json", "csv", "spoolman"]
 # Unique tag columns of spools; a re-imported export repeats them.
@@ -169,7 +177,7 @@ def spoolman(rows):
 
 
 def load(db, data, user):
-    if set(data) != set(types):
+    if not set(types) - LATER <= set(data) <= set(types):
         raise ValueError()
     refs = {
         "brand_id": "brands",
@@ -191,7 +199,7 @@ def load(db, data, user):
         for key in TAGS
     }
     for kind, (model, schema) in types.items():
-        pending = list(data[kind])
+        pending = list(data.get(kind, []))
         while pending:
             before = len(pending)
             deferred = []
@@ -225,8 +233,8 @@ def load(db, data, user):
                         elif attrs[key] is not None:
                             tags[key].add(attrs[key])
                 obj = (
-                    db.scalar(select(m.Brand).filter_by(name=attrs["name"]))
-                    if kind == "brands"
+                    db.scalar(select(NAMED[kind]).filter_by(name=attrs["name"]))
+                    if kind in NAMED
                     else None
                 )
                 if obj is None:

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Dashboard, History } from "./Dashboard";
 
 const data = {
+  empties: [],
   brands: [],
   locations: [],
   products: [{ id: 1, name: "Basic", material: "PLA" }],

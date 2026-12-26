@@ -278,3 +278,10 @@ Adding an unfamiliar Bambu variant from a card must not create a product or stoc
 - Quick search limits hits per kind, not in total, so many spools stored in one place no longer hide the place itself.
 - The label page lists spools in stock by default, like the spool list. Empty and archived ones need an explicit choice.
 - Test databases skip disk syncs and tests hash passwords with minimal cost. Both made up most of the seven-minute backend run and are covered by no assertion.
+
+## Own empty spools (2026-12-25)
+
+- Self-printed spools for refills get their own list instead of a made-up brand, which would also change the filament's manufacturer and break catalog and shop matching.
+- A spool copies the weight and keeps no reference, as it does with the brand's tare. Reweighing a printed spool must not silently change what older spools were weighed with, and list entries stay deletable.
+- The list has no entry of its own in the navigation. It holds a handful of rows that rarely change, and the mobile bar already carries nine items.
+- An own empty spool picked in the form survives a later change of filament. The printed spool stays the same whatever filament is on it, and the order of input should not matter.

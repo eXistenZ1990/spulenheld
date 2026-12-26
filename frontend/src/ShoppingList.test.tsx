@@ -5,6 +5,7 @@ import type { Inventory } from "./data";
 import { ShoppingList, type Deficit } from "./ShoppingList";
 
 const data: Inventory = {
+  empties: [],
   brands: [],
   locations: [],
   spools: [],

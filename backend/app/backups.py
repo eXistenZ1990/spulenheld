@@ -73,7 +73,8 @@ MIRRORED = (
 # restoring it would empty that table.
 SERVICES = frozenset({"printer_services"})
 DRYING = frozenset({"dryings", "drying_limits"})
-WATCHES = frozenset({"shop_watches"})
+EMPTIES = frozenset({"empties"})
+WATCHES = frozenset({"shop_watches"}) | EMPTIES
 SHOP_ITEMS = frozenset({"shop_items"}) | WATCHES
 LATER = {
     1: frozenset({"channels", "cloud_accounts", "jobs", "notices"})
@@ -84,8 +85,9 @@ LATER = {
     3: SERVICES | SHOP_ITEMS,
     4: SHOP_ITEMS,
     5: WATCHES,
+    6: EMPTIES,
 }
-VERSION = 6
+VERSION = 7
 # Not backed up: logins, and the sampling clock, which restarts after a restore.
 SKIPPED = ("credentials", "drying_clock", "id_floors")
 

@@ -11,7 +11,13 @@ import { dryingLabels } from "./dryingLabels";
 import { accountLabels } from "./accountLabels";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-export const sections = ["spools", "products", "brands", "locations"] as const;
+export const sections = [
+  "spools",
+  "products",
+  "brands",
+  "locations",
+  "empties",
+] as const;
 export type Section = (typeof sections)[number];
 export type Value = string | number | boolean | string[] | null;
 export type Row = Record<string, Value>;
@@ -23,6 +29,7 @@ export const fields = {
     "brand_id name material variant color_name colors diameter density minimum shop price barcodes nozzle_min nozzle_max bed_min bed_max drying_temp drying_hours tray_info_idx image_url notes",
   brands: "name tare website",
   locations: "name parent_id description humidity_note dry",
+  empties: "name tare notes",
 };
 export const numeric =
   "product_id location_id brand_id parent_id initial remaining tare minimum price diameter density nozzle_min nozzle_max bed_min bed_max drying_hours drying_temp".split(
@@ -86,6 +93,14 @@ const labels: Record<string, string> = {
   products: "Filamente|Filaments",
   brands: "Marken|Brands",
   locations: "Lagerorte|Locations",
+  empties: "Leerspulen|Empty spools",
+  emptiesHint:
+    "Leergewichte eigener Spulen, etwa selbst gedruckter für Nachfüllsets. Beim Anlegen oder Bearbeiten einer Spule übernimmst du sie per Auswahl. Spätere Änderungen hier gelten nicht für bereits gespeicherte Spulen.|Weights of your own empty spools, such as printed ones for refills. Pick them when adding or editing a spool. Later changes here do not affect spools already saved.",
+  ownEmpty: "Eigene Leerspule|Own empty spool",
+  pickEmpty: "Leergewicht übernehmen …|Take over its weight …",
+  manageEmpties: "Leerspulen verwalten|Manage empty spools",
+  firstEmpty:
+    "Eigene Leerspule mit Gewicht hinterlegen|Save an own empty spool with its weight",
   product_id: "Filament|Filament",
   location_id: "Lagerort|Location",
   brand_id: "Marke|Brand",
@@ -137,6 +152,7 @@ const labels: Record<string, string> = {
   addbrands: "Marke anlegen|Add brand",
   addproducts: "Filament anlegen|Add filament",
   addlocations: "Lagerort anlegen|Add location",
+  addempties: "Leerspule anlegen|Add empty spool",
   setup: "Admin-Konto erstellen|Create admin account",
   firstSetup: "Ersteinrichtung|Initial setup",
   access: "Anmeldung|Sign in",
@@ -361,7 +377,7 @@ export async function api(
 ) {
   const cacheable =
     method === "GET" &&
-    /^(session|brands|locations|products|spools|overview|printers|spools\/\d+\/events)$/.test(
+    /^(session|brands|locations|products|spools|empties|overview|printers|spools\/\d+\/events)$/.test(
       path,
     );
   let res: Response;
@@ -494,7 +510,7 @@ export function place(data: Inventory, id: Value): string {
 }
 export function title(data: Inventory, k: Section, r: Row): string {
   if (k === "locations") return place(data, r.id);
-  if (k === "brands") return String(r.name);
+  if (k === "brands" || k === "empties") return String(r.name);
   const p = k === "products" ? r : lookup(data, "products", r.product_id);
   return [
     lookup(data, "brands", p?.brand_id ?? null)?.name,

@@ -31,6 +31,7 @@ it("names channel failures in words", async () => {
 it("counts a place together with everything inside it", async () => {
   const { within } = await import("./data");
   const data = {
+    empties: [],
     brands: [],
     products: [],
     spools: [],

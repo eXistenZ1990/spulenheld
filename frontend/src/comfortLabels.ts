@@ -88,7 +88,7 @@ export const comfortLabels = {
   preview: "Datei prüfen|Check file",
   apply: "Import übernehmen|Apply import",
   append:
-    "Der Import ergänzt den Bestand. Gleichnamige Marken werden wiederverwendet.|The import adds inventory and reuses brands with matching names.",
+    "Der Import ergänzt den Bestand. Gleichnamige Marken und Leerspulen werden wiederverwendet.|The import adds inventory and reuses brands and empty spools with matching names.",
   fileError:
     "Datei oder Eingaben prüfen. Der Vorgang ist fehlgeschlagen.|Check your file or inputs. The operation failed.",
   backups: "Sicherungen|Backups",

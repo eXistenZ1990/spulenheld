@@ -51,6 +51,7 @@ function show(node: ReactNode) {
 
 const data: Inventory = {
   products: [{ id: 1, material: "PETG", drying_temp: 65, drying_hours: 4 }],
+  empties: [],
   brands: [],
   locations: [],
   spools: [],

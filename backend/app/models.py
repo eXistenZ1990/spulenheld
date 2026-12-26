@@ -60,6 +60,17 @@ class Brand(Entity):
     tare: M[float]
 
 
+class EmptySpool(Entity):
+    """An empty spool of the user's own, such as a printed one for refills."""
+
+    __tablename__ = "empties"
+    # Ids are never reused, so a stale page cannot change another entry.
+    __table_args__ = ({"sqlite_autoincrement": True},)
+    name: M[str] = col(unique=True)
+    tare: M[float]
+    notes: M[str]
+
+
 class ShopWatch(Entity):
     __tablename__ = "shop_watches"
     sku: M[str] = col(unique=True)

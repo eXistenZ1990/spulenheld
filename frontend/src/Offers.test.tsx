@@ -32,6 +32,7 @@ function offer(sku: string, name: string, change: Partial<Offer> = {}): Offer {
 const white = offer("10100", "Weiß", { photo: "https://cdn/white.png" });
 const black = offer("10101", "Schwarz", { available: false });
 const data: Inventory = {
+  empties: [],
   brands: [],
   locations: [],
   spools: [],

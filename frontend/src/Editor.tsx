@@ -11,9 +11,11 @@ import {
   type Inventory,
   type Row,
   type Section,
+  type Value,
 } from "./data";
 import { Button } from "./ui/button";
 import { CatalogPicker, type CatalogPick } from "./Catalog";
+import { EmptyChoice } from "./EmptyChoice";
 
 const refs: Record<string, Section> = {
   brand_id: "brands",
@@ -58,7 +60,8 @@ export function Editor({
   const [v, set] = useState<Row>({
     initial: 1000,
     remaining: 1000,
-    tare: 0,
+    // The weight is the point of an own empty spool, so it is never assumed.
+    tare: k === "empties" ? "" : 0,
     status: "new",
     density: 1.24,
     minimum: 0,
@@ -88,6 +91,13 @@ export function Editor({
     ),
   }));
   const [gross, weigh] = useState("");
+  // The own empty spool picked in this form, with the tare that applies
+  // without it. Only its weight is stored with the spool.
+  const [picked, setOwn] = useState<{ id: string; tare: Value } | null>(null);
+  // An entry changed or deleted in another tab no longer matches the weight
+  // in the form, so it does not count as chosen and can be picked again.
+  const entry = picked && lookup(data, "empties", picked.id);
+  const own = entry && Number(entry.tare) === Number(v.tare) ? picked : null;
   // While a catalog entry is taken over, the form is locked so the result
   // cannot overwrite newer input or be saved half-applied.
   const [picking, setPicking] = useState(false);
@@ -145,10 +155,12 @@ export function Editor({
     const update: Row = { [key]: value };
     if (key === "product_id" && !edit) {
       const product = lookup(data, "products", value);
-      update.tare =
-        lookup(data, "brands", product?.brand_id ?? null)?.tare ?? 0;
+      const tare = lookup(data, "brands", product?.brand_id ?? null)?.tare ?? 0;
+      if (own) setOwn({ ...own, tare });
+      else update.tare = tare;
       update.price = product?.price ?? null;
     }
+    if (key === "tare") setOwn(null);
     // A new spool is full, so its remaining weight follows the initial one.
     // An existing spool keeps its measured weight.
     if (
@@ -159,18 +171,30 @@ export function Editor({
     )
       update.remaining = value;
     if (key === "remaining") weigh("");
-    if (gross && update.tare != null)
-      update.remaining = Math.max(0, +gross - Number(update.tare));
-    set({ ...v, ...update });
+    set({ ...v, ...update, ...weighed(update.tare) });
+  }
+  /** The remaining weight once the tare of a weighed spool changes. */
+  function weighed(tare: Value | undefined): Row {
+    return gross && tare != null
+      ? { remaining: Math.max(0, +gross - Number(tare)) }
+      : {};
+  }
+  function chooseEmpty(id: string) {
+    const without = own ? own.tare : v.tare;
+    const empty = lookup(data, "empties", id);
+    const tare = empty ? empty.tare : without;
+    setOwn(empty ? { id, tare: without } : null);
+    set({ ...v, tare, ...weighed(tare) });
   }
   function pick(choice: CatalogPick) {
     weigh("");
+    if (own) setOwn({ ...own, tare: choice.tare });
     set((prev) => ({
       ...prev,
       product_id: choice.product_id,
       initial: choice.initial,
       remaining: choice.initial,
-      tare: choice.tare,
+      tare: own ? prev.tare : choice.tare,
       price: choice.price,
     }));
   }
@@ -265,7 +289,12 @@ export function Editor({
                     : "text"
             }
             step={/(minimum|min|max|temp)$/.test(key) ? 1 : "any"}
-            min={["initial", "density"].includes(key) ? 0.001 : 0}
+            min={
+              ["initial", "density"].includes(key) ||
+              (k === "empties" && key === "tare")
+                ? 0.001
+                : 0
+            }
             max={key === "minimum" ? 100000 : undefined}
             required={key === "minimum" || common.required}
           />
@@ -316,6 +345,13 @@ export function Editor({
                 />
                 {invalid && <span role="alert">{t("invalid")}</span>}
               </label>
+            )}
+            {k === "spools" && (
+              <EmptyChoice
+                empties={data.empties}
+                chosen={own?.id ?? ""}
+                onChoose={chooseEmpty}
+              />
             )}
           </div>
           {k === "products" && <p>{t("minimumHint")}</p>}

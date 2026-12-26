@@ -3,6 +3,7 @@ import { refreshKeys, suggestions } from "./Printers";
 it("ranks matching material then shade and excludes loaded spools", () => {
   const data: import("./data").Inventory = {
     locations: [],
+    empties: [],
     brands: [],
     products: [
       { id: 1, material: "ABS", colors: ["#ffffff"] },
@@ -30,6 +31,7 @@ it("ranks matching material then shade and excludes loaded spools", () => {
 it("offers a tagged tray only spools without another tag", () => {
   const data: import("./data").Inventory = {
     locations: [],
+    empties: [],
     brands: [],
     products: [{ id: 1, material: "PLA", colors: ["#ff0000"] }],
     spools: [

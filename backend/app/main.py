@@ -282,6 +282,7 @@ def register(model, schema, output):
 
 
 register(m.Brand, s.Brand, s.BrandOut)
+register(m.EmptySpool, s.EmptySpool, s.EmptySpoolOut)
 register(m.Location, s.Location, s.LocationOut)
 register(m.Product, s.Product, s.ProductOut)
 register(m.Spool, s.SpoolEdit, s.SpoolOut)
