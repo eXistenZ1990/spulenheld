@@ -12,3 +12,6 @@ backend/data/
 *.shb
 
 android/
+
+# Exported /data of an installation; holds the secret key
+spulenheld-data/

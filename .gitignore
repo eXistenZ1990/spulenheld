@@ -11,3 +11,6 @@ playwright-report/
 
 backend/data/
 *.shb
+
+# Exported /data of an installation; holds the secret key
+spulenheld-data/

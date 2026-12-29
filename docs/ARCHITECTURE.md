@@ -180,3 +180,7 @@ GET /api/v1/offers resolves products to variants. Editors can override automatic
 ## Shopping navigation and direct selection
 
 The /shopping page shows the shared list beside the Bambu gallery and replaces the former /offers route, which redirects with its query string. On compact screens the list has a separate toggle. A card writes to the product quantity endpoint when one product is linked to the variant, or, for several linked products, to the only one that already has a manual quantity; shop.ts `basket` makes this choice. A shopping-only line for the SKU always takes precedence. For unlinked or ambiguous variants, PUT /api/v1/shopping/bambu/{sku} stores an absolute quantity and the name and URL in shop_items. Zero removes the entry. GET /overview uses negative row keys for shopping-only entries and includes their SKU for price lookup. Backup version 5 includes shop_items. Restoring earlier versions starts with no shopping-only entries.
+
+## Delivery
+
+`.github/workflows/ci.yml` runs the checks and browser tests in `verify`; `image` then builds for amd64 and arm64 and, on pushes to master, publishes `ghcr.io/existenz1990/spulenheld` with the tags `latest` and `sha-` plus the first seven characters of the commit. `.github/workflows/android.yml` builds and tests the app and attaches APKs to `v*` releases. `deploy/unraid` holds the Compose file and settings for servers that run the published image.

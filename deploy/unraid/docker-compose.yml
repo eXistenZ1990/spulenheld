@@ -1,0 +1,15 @@
+# Runs the published image; nothing is built on the server. See README.md.
+services:
+  spulenheld:
+    image: ghcr.io/existenz1990/spulenheld:${IMAGE_TAG:-latest}
+    ports:
+      - "${BIND_ADDRESS:-0.0.0.0}:${PORT:-8081}:8080"
+    # Every variable of the root .env.example works here.
+    env_file: .env
+    environment:
+      BAMBU_SHOP: ${BAMBU_SHOP:-1}
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      # The folder must belong to user 10001.
+      - ${DATA_PATH:-/mnt/cache/appdata/spulenheld/data}:/data
+    restart: unless-stopped

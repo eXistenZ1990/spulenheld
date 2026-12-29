@@ -19,6 +19,37 @@ docker compose up -d --build --wait
 
 Deutsch ist voreingestellt. Die Sprachschaltfläche wechselt zu Englisch. Das Symbol daneben wechselt zwischen System, Hell und Dunkel.
 
+### Unraid mit fertigem Image
+
+GitHub Actions veröffentlicht nach bestandenen Tests auf master das Image `ghcr.io/existenz1990/spulenheld` für amd64 und arm64. Auf Unraid unter **Apps** das Plugin Docker Compose Manager installieren und die Dateien [docker-compose.yml](deploy/unraid/docker-compose.yml) und [.env.example](deploy/unraid/.env.example) als `.env` nach `/mnt/cache/appdata/spulenheld` legen. In .env PUBLIC_URL auf die Adresse des Servers setzen. Heißt der Pool nicht cache, die Pfade anpassen.
+
+Das Image ist privat. Einmalig mit dem GitHub-Namen und einem Token (classic) mit dem Recht read:packages anmelden. Unraid verwirft die Anmeldung beim Neustart. Sie wird nur zum Herunterladen gebraucht.
+
+```sh
+cd /mnt/cache/appdata/spulenheld
+mkdir -p data && chown -R 10001 data
+docker login ghcr.io -u eXistenZ1990
+docker compose up -d --wait
+```
+
+Für einen Umzug mit Daten den alten Container anhalten und seinen Datenordner im alten Projektordner exportieren:
+
+```sh
+docker compose stop
+docker compose cp spulenheld:/data/. ./spulenheld-data
+```
+
+Vor dem ersten Start auf Unraid den Inhalt von spulenheld-data einschließlich der versteckten Datei .secret nach `data` kopieren und `chown` ausführen. Eigene Werte aus der alten .env übernehmen, vor allem SECRET_KEY, SMTP_ und HA_MQTT_, aber nicht BIND_ADDRESS=127.0.0.1. Den Ordner spulenheld-data danach löschen, denn er enthält alle Daten und den Schlüssel.
+
+Vor einem Update in der Weboberfläche eine Sicherung anlegen und herunterladen, dann `docker compose pull` und `docker compose up -d --wait` ausführen. IMAGE_TAG=sha- mit den ersten sieben Zeichen des Commits hält eine Version fest.
+
+Eine ältere Version startet nicht mit einer Datenbank, die eine neuere bereits migriert hat. Für den Rückweg:
+
+1. `docker compose down` ausführen und den Ordner `data` umbenennen.
+2. Einen leeren Ordner `data` anlegen, die Datei .secret aus dem alten Ordner hineinkopieren und `chown -R 10001 data` ausführen.
+3. IMAGE_TAG auf die alte Version setzen und starten.
+4. Ein temporäres Admin-Konto anlegen und die vor dem Update erstellte .shb-Datei wiederherstellen.
+
 ## Übersicht und Nachkauf
 
 Auf der Startseite zählen alle Spulen mit positivem Restgewicht außer leeren und archivierten Spulen. Für den Restwert wird der Preis je Spule anteilig zum Restgewicht gerechnet. Fehlt der Kaufpreis, gilt der Filamentpreis. Spulen ohne Preis tragen zum Gewicht bei und werden beim Wert gesondert ausgewiesen.

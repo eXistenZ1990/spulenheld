@@ -285,3 +285,9 @@ Adding an unfamiliar Bambu variant from a card must not create a product or stoc
 - A spool copies the weight and the name and keeps no reference, as it does with the brand's tare. The name only tells which spool the weight belongs to, so typing another weight clears it. Reweighing a printed spool must not silently change what older spools were weighed with, and list entries stay deletable.
 - The list has no entry of its own in the navigation. It holds a handful of rows that rarely change, and the mobile bar already carries nine items.
 - An own empty spool picked in the form survives a later change of filament. The printed spool stays the same whatever filament is on it, and the order of input should not matter.
+
+## Published image (2026-12-29)
+
+- CI publishes the image to GHCR only from master and only after the tests pass, so a server that pulls `latest` never gets an untested build. Each build also gets a `sha-` tag. A newer push cancels a running build, so not every commit has one.
+- Servers get their own Compose file in deploy/unraid instead of an override of the root file. It has no build section, needs no checkout and relies on the defaults in the application. Data is a bind mount, since Unraid keeps named volumes inside its Docker image file.
+- Android has its own workflow that runs only for changes in android/ and for release tags. The emulator run is slow and private repositories have limited minutes.
