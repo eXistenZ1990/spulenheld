@@ -358,7 +358,7 @@ export const EXPIRED = "spulenheld:expired";
 
 /** A number in the page language, such as "1,75". */
 export const number = (value: number, digits = 3) =>
-  value.toLocaleString(document.documentElement.lang || undefined, {
+  value.toLocaleString(document.documentElement.lang || "de", {
     maximumFractionDigits: digits,
   });
 
@@ -525,7 +525,7 @@ export function title(data: Inventory, k: Section, r: Row): string {
 }
 /** Server timestamps are naive UTC; format them in the UI language. */
 export const date = (v: string) =>
-  new Date(v + "Z").toLocaleString(document.documentElement.lang || undefined, {
+  new Date(v + "Z").toLocaleString(document.documentElement.lang || "de", {
     day: "2-digit",
     month: "2-digit",
     year: "2-digit",

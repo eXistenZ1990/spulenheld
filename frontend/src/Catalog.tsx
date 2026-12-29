@@ -107,7 +107,7 @@ function byMaterial(lines: CatalogLine[]): [string, CatalogLine[]][] {
 }
 
 export function weight(grams: number): string {
-  const lang = document.documentElement.lang || undefined;
+  const lang = document.documentElement.lang || "de";
   return grams >= 1000
     ? (grams / 1000).toLocaleString(lang) + " kg"
     : grams.toLocaleString(lang) + " g";
@@ -153,7 +153,7 @@ function Credit({ info, admin }: { info: CatalogInfo; admin: boolean }) {
   );
   const shrank = failures.some((s) => s.message?.startsWith(SHRANK));
   const links = sourceLinks(info.sources);
-  const lang = document.documentElement.lang || undefined;
+  const lang = document.documentElement.lang || "de";
   return (
     <div className="catalog-credit">
       <span>

@@ -178,7 +178,7 @@ function Credit({ catalog }: { catalog: PrinterCatalog }) {
       api("printer-catalog/sync", "POST"),
     onSuccess: (data) => client.setQueryData(["printer-catalog"], data),
   });
-  const lang = document.documentElement.lang || undefined;
+  const lang = document.documentElement.lang || "de";
   const synced = Math.max(0, ...catalog.sources.map((s) => s.synced ?? 0));
   const failed = catalog.sources.some((s) => s.status === "error");
   const names = sourceNames(catalog.sources);
