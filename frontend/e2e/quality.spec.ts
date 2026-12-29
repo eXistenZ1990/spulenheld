@@ -146,6 +146,19 @@ async function open(page: Page, path: string) {
   await page.goto(path);
   await page.locator("h1").first().waitFor();
   await page.waitForLoadState("networkidle");
+  // Entrance animations fade text in; axe would measure it half transparent.
+  await page.evaluate(() =>
+    Promise.allSettled(
+      document
+        .getAnimations()
+        .filter(
+          (a) =>
+            a.playState === "running" &&
+            a.effect?.getComputedTiming().endTime !== Infinity,
+        )
+        .map((a) => a.finished),
+    ),
+  );
 }
 
 test("accessibility, print usage, screenshots and performance", async ({
