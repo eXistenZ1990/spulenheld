@@ -40,5 +40,13 @@ services:
       PRINTER_CATALOG_BAMBU_REPO: ${PRINTER_CATALOG_BAMBU_REPO-bambulab/BambuStudio@master}
     volumes:
       # The folder must belong to user 10001.
-      - ${DATA_PATH:-/mnt/cache/appdata/spulenheld/data}:/data
+      - ${DATA_PATH:-/mnt/user/appdata/spulenheld/data}:/data
     restart: unless-stopped
+    networks:
+      default:
+        ipv4_address: ${IP_ADDRESS:-}
+# For an address of its own in the LAN set NETWORK=br0, NETWORK_EXTERNAL=true and IP_ADDRESS.
+networks:
+  default:
+    name: ${NETWORK:-${COMPOSE_PROJECT_NAME}_default}
+    external: ${NETWORK_EXTERNAL:-false}

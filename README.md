@@ -21,16 +21,24 @@ Deutsch ist voreingestellt. Die Sprachschaltfläche wechselt zu Englisch. Das Sy
 
 ### Unraid mit fertigem Image
 
-GitHub Actions veröffentlicht nach bestandenen Tests auf master das Image `ghcr.io/existenz1990/spulenheld` für amd64 und arm64. Auf Unraid unter **Apps** das Plugin Compose Manager Plus installieren. Im Terminal den Datenordner anlegen. Er muss dem Benutzer 10001 gehören. Heißt der Pool nicht cache, den Pfad anpassen und als DATA_PATH in .env eintragen.
+GitHub Actions veröffentlicht nach bestandenen Tests auf master das Image `ghcr.io/existenz1990/spulenheld` für amd64 und arm64. Auf Unraid unter **Apps** das Plugin Compose Manager Plus installieren. Im Terminal den Datenordner anlegen. Er muss dem Benutzer 10001 gehören. Den Pfad als DATA_PATH in .env eintragen. Ein Pfad zu einem Pool, den es nicht gibt, liegt nur im Arbeitsspeicher und geht beim Neustart verloren.
 
 ```sh
-mkdir -p /mnt/cache/appdata/spulenheld/data
-chown -R 10001 /mnt/cache/appdata/spulenheld/data
+mkdir -p /mnt/user/appdata/spulenheld/data
+chown -R 10001 /mnt/user/appdata/spulenheld/data
 ```
 
 **Mit Git als Quelle:** Unter **Docker → Compose → Add New Stack** die Quelle **Git repository** wählen, die Adresse des Repositorys, den Branch master und als Compose-Datei `deploy/unraid/docker-compose.yml` angeben. Im Editor des Stacks die Werte aus [.env.example](deploy/unraid/.env.example) als .env eintragen und PUBLIC_URL auf die Adresse des Servers setzen. Danach **Pull and Redeploy** wählen. Die automatische Bereitstellung ausgeschaltet lassen: Das Image erscheint erst nach den Tests, also später als der Commit.
 
-**Ohne Git:** [docker-compose.yml](deploy/unraid/docker-compose.yml) und [.env.example](deploy/unraid/.env.example) als `.env` nach `/mnt/cache/appdata/spulenheld` legen, PUBLIC_URL setzen und dort starten:
+**Eigene IP-Adresse:** Hat der Reverse Proxy eine eigene Adresse im Netz br0, erreicht er Container auf der Adresse des Servers in der Regel nicht und meldet 502. Dann Spulenheld ebenfalls eine freie Adresse außerhalb des DHCP-Bereichs geben. Es antwortet dort auf Port 8080, PORT gilt nicht.
+
+```sh
+NETWORK=br0
+NETWORK_EXTERNAL=true
+IP_ADDRESS=192.168.1.50
+```
+
+**Ohne Git:** [docker-compose.yml](deploy/unraid/docker-compose.yml) und [.env.example](deploy/unraid/.env.example) als `.env` nach `/mnt/user/appdata/spulenheld` legen, PUBLIC_URL setzen und dort starten:
 
 ```sh
 docker compose up -d --wait
