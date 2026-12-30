@@ -97,20 +97,23 @@ async function seed(page: Page) {
       opened: material === "PETG" ? "2026-09-01" : null,
     });
   }
-  const devices = await (await page.request.get(api + "printers")).json();
-  const ams = devices.printers[0].units.find(
-    (u: { kind: string }) => u.kind !== "external",
-  );
+  // The simulator may still be starting; its AMS only exists after a report.
+  let slot: number | undefined;
   await expect
     .poll(
       async () => {
         const d = await (await page.request.get(api + "printers")).json();
-        return d.printers[0].status;
+        const [printer] = d.printers;
+        const ams = printer?.units.find(
+          (u: { kind: string }) => u.kind !== "external",
+        );
+        slot = ams?.slots[1]?.id;
+        return slot === undefined ? "no AMS" : printer.status;
       },
       { timeout: 60000 },
     )
     .toBe("online");
-  await post(page, "slots/" + ams.slots[1].id + "/assign", { spool_id: 2 });
+  await post(page, "slots/" + slot + "/assign", { spool_id: 2 });
   await post(page, "channels", {
     kind: "ntfy",
     name: "Werkstatt-Handy",
