@@ -21,48 +21,9 @@ Deutsch ist voreingestellt. Die Sprachschaltfläche wechselt zu Englisch. Das Sy
 
 ### Unraid mit fertigem Image
 
-GitHub Actions veröffentlicht nach bestandenen Tests auf master das Image `ghcr.io/existenz1990/spulenheld` für amd64 und arm64. Auf Unraid unter **Apps** das Plugin Compose Manager Plus installieren. Im Terminal den Datenordner anlegen. Er muss dem Benutzer 10001 gehören. Den Pfad als DATA_PATH in .env eintragen. Ein Pfad zu einem Pool, den es nicht gibt, liegt nur im Arbeitsspeicher und geht beim Neustart verloren.
+Die [Anleitung für Unraid](docs/UNRAID.md) erklärt jeden Schritt: Datenordner, Stack aus diesem Repository, eigene IP-Adresse, Reverse Proxy mit HTTPS, Updates, Sicherung, Umzug vorhandener Daten und Fehlersuche.
 
-```sh
-mkdir -p /mnt/user/appdata/spulenheld/data
-chown -R 10001 /mnt/user/appdata/spulenheld/data
-```
-
-**Mit Git als Quelle:** Unter **Docker → Compose → Add New Stack** die Quelle **Git repository** wählen, die Adresse des Repositorys, den Branch master und als Compose-Datei `deploy/unraid/docker-compose.yml` angeben. Im Editor des Stacks die Werte aus [.env.example](deploy/unraid/.env.example) als .env eintragen und PUBLIC_URL auf die Adresse des Servers setzen. Danach **Pull and Redeploy** wählen. Die automatische Bereitstellung ausgeschaltet lassen: Das Image erscheint erst nach den Tests, also später als der Commit.
-
-**Eigene IP-Adresse:** Hat der Reverse Proxy eine eigene Adresse im Netz br0, erreicht er Container auf der Adresse des Servers in der Regel nicht und meldet 502. Dann Spulenheld ebenfalls eine freie Adresse außerhalb des DHCP-Bereichs geben. Es antwortet dort auf Port 8080, PORT gilt nicht.
-
-```sh
-NETWORK=br0
-NETWORK_EXTERNAL=true
-IP_ADDRESS=192.168.1.50
-```
-
-**Ohne Git:** [docker-compose.yml](deploy/unraid/docker-compose.yml) und [.env.example](deploy/unraid/.env.example) als `.env` nach `/mnt/user/appdata/spulenheld` legen, PUBLIC_URL setzen und dort starten:
-
-```sh
-docker compose up -d --wait
-```
-
-Ein privates Repository braucht in den Einstellungen des Plugins unter **Credentials** ein Token mit Leserecht für den Inhalt. Ist das Image privat, vorher einmalig mit `docker login ghcr.io` anmelden. Als Passwort dient ein GitHub-Token (classic) mit dem Recht read:packages. Unraid verwirft die Anmeldung beim Neustart. Sie wird nur zum Herunterladen gebraucht.
-
-Für einen Umzug mit Daten den alten Container anhalten und seinen Datenordner im alten Projektordner exportieren:
-
-```sh
-docker compose stop
-docker compose cp spulenheld:/data/. ./spulenheld-data
-```
-
-Vor dem ersten Start auf Unraid den Inhalt von spulenheld-data einschließlich der versteckten Datei .secret nach `data` kopieren und `chown` ausführen. Eigene Werte aus der alten .env übernehmen, vor allem SECRET_KEY, SMTP_ und HA_MQTT_, aber nicht BIND_ADDRESS=127.0.0.1. Den Ordner spulenheld-data danach löschen, denn er enthält alle Daten und den Schlüssel.
-
-Vor einem Update in der Weboberfläche eine Sicherung anlegen und herunterladen, dann `docker compose pull` und `docker compose up -d --wait` ausführen oder mit Git als Quelle **Pull and Redeploy** wählen. IMAGE_TAG=sha- mit den ersten sieben Zeichen des Commits hält eine Version fest.
-
-Eine ältere Version startet nicht mit einer Datenbank, die eine neuere bereits migriert hat. Für den Rückweg (mit Git als Quelle den Stack im Compose Manager stoppen und IMAGE_TAG in dessen .env setzen; `data` meint den Ordner aus DATA_PATH):
-
-1. `docker compose down` ausführen und den Ordner `data` umbenennen.
-2. Einen leeren Ordner `data` anlegen, die Datei .secret aus dem alten Ordner hineinkopieren und `chown -R 10001 data` ausführen.
-3. IMAGE_TAG auf die alte Version setzen und starten.
-4. Ein temporäres Admin-Konto anlegen und die vor dem Update erstellte .shb-Datei wiederherstellen.
+GitHub Actions veröffentlicht nach bestandenen Tests auf master das Image `ghcr.io/existenz1990/spulenheld` für amd64 und arm64. Die passende Compose-Datei liegt unter [deploy/unraid](deploy/unraid/docker-compose.yml) und läuft auch auf anderen Servern mit Docker. Dort DATA_PATH auf einen Ordner setzen, der dem Benutzer 10001 gehört.
 
 ## Übersicht und Nachkauf
 
