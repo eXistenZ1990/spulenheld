@@ -291,3 +291,9 @@ Adding an unfamiliar Bambu variant from a card must not create a product or stoc
 - CI publishes the image to GHCR only from master and only after the tests pass, so a server that pulls `latest` never gets an untested build. Each build also gets a `sha-` tag. A newer push cancels a running build, so not every commit has one.
 - Servers get their own Compose file in deploy/unraid instead of an override of the root file. It has no build section, needs no checkout and works as the source of a Git stack in Compose Manager Plus. The plugin keeps .env outside the clone, so the file lists every variable like the root file instead of using env_file; both lists must stay in step. Data is a bind mount, since Unraid keeps named volumes inside its Docker image file. Its default lies under /mnt/user, because /mnt/cache is only RAM on servers without a pool of that name. NETWORK, NETWORK_EXTERNAL and IP_ADDRESS put the container on br0, since Unraid blocks traffic from br0 containers to the host's own address.
 - Android has its own workflow that runs only for changes in android/ and for release tags. The emulator run is slow and private repositories have limited minutes.
+
+## Catalog in the brand and filament lists (2026-12-30)
+
+- The lists show catalog manufacturers and filaments in a section of their own instead of importing them as records. About 190 brands and 27,000 filaments would bury the user's own rows and fill the brand choice of the filament form, every export and every backup. Without the section, users took the empty list as a sign that they had to add known manufacturers by hand.
+- A manufacturer starts a new spool instead of creating a brand. The catalog knows empty weights per filament and spool size, not per manufacturer, so a brand on its own would have no useful tare.
+- The search above a list also searches the catalog, so there is one search field per page.

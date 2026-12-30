@@ -79,6 +79,8 @@ Alternativ DATABASE_URL in .env auf eine erreichbare PostgreSQL-Datenbank setzen
 
 Beim Anlegen einer Spule lässt sich Hersteller und Filament aus einem Katalog mit über 26.000 Spulen von mehr als 180 Herstellern wählen. Spulenheld legt dabei Marke und Filament im eigenen Bestand an oder verwendet sie wieder und übernimmt Nettogewicht, Leergewicht, Farbe, Dichte und Temperaturen. Filamente lassen sich weiterhin manuell anlegen.
 
+Die Seiten Marken und Filamente zeigen unter den eigenen Einträgen auch den Katalog. Ein Klick auf einen Hersteller startet eine neue Spule, ein Klick auf ein Katalog-Filament übernimmt es samt Marke in die eigene Liste. Die Suche oben auf der Seite durchsucht beides.
+
 Die Daten stammen aus der [Open Filament Database](https://openfilamentdatabase.org) (MIT, täglich neu gebaut) und ergänzend aus [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) (MIT) für Hersteller, die dort fehlen. Spulenheld lädt beide im Spoolman-Format alle CATALOG_HOURS Stunden (Standard 24, 0 schaltet den Abgleich ab). Admins können im Spulenformular sofort aktualisieren. CATALOG_URLS ersetzt die Quellen durch eine kommagetrennte Liste von HTTPS-Adressen im selben Format. Ein leerer Wert blendet den Katalog aus, ohne den gespeicherten Stand zu löschen. Fällt eine Quelle aus, liefert sie keine gültigen Einträge oder schrumpft sie auf weniger als die Hälfte, bleiben ihre bisherigen Einträge erhalten. Einen gewollt starken Rückgang übernimmt ein Admin über `POST /api/v1/catalog/sync?force=true`. Der Katalog ist nicht Teil der Sicherungen, weil er jederzeit neu geladen wird. Ohne Internetzugang bleibt er leer.
 
 ## Drucker-Katalog

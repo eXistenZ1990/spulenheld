@@ -6,6 +6,7 @@ export const catalogLabels = {
     "Nicht dabei? Filament manuell anlegen|Not listed? Add a filament manually",
   catalogMaker: "Hersteller|Manufacturer",
   catalogAllMakers: "Alle Hersteller|All manufacturers",
+  catalogChooseMaker: "Hersteller wählen|Choose a manufacturer",
   catalogSteps:
     "Hersteller, Filamentart und Farbe wählen – oder direkt suchen.|Choose manufacturer, filament type and color – or search directly.",
   catalogLine: "Filamentart|Filament type",
@@ -19,6 +20,13 @@ export const catalogLabels = {
   catalogPicked: "Übernommen|Selected",
   catalogEmpty:
     "Der Katalog ist noch nicht geladen. Filament manuell anlegen oder später erneut versuchen.|The catalog has not been loaded yet. Add a filament manually or try again later.",
+  catalogMoreMakers:
+    "Weitere Hersteller aus dem Katalog|More manufacturers from the catalog",
+  catalogMakersHint:
+    "Diese Hersteller kennt Spulenheld schon. Ein Klick startet eine neue Spule, die Marke entsteht dabei automatisch. Von Hand legst du nur Marken an, die hier fehlen.|Spulenheld already knows these manufacturers. Choose one to start a new spool; its brand is added automatically. Only add brands by hand that are missing here.",
+  catalogFilaments: "Filamente aus dem Katalog|Filaments from the catalog",
+  catalogFilamentsHint:
+    "Ein Klick auf eine Farbe übernimmt das Filament samt Marke in deine Liste. Die Suche oben findet auch Katalog-Filamente.|Choose a color to add the filament and its brand to your list. The search above also finds catalog filaments.",
   catalogEntries: "Filamente|filaments",
   catalogSource: "Daten|Data",
   catalogSynced: "Stand|Updated",

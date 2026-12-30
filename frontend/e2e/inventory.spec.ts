@@ -41,6 +41,21 @@ test("set up a fresh test installation, create and move a spool", async ({
   await expect(page.getByRole("status")).toContainText("Übernommen");
   await save();
   await click("Marken");
+  // The catalog's other manufacturers follow the own brands and start a spool.
+  const shelf = page.locator("details.catalog-shelf");
+  await expect(shelf).toContainText("Weitere Hersteller aus dem Katalog");
+  await expect(shelf.getByRole("link")).toHaveCount(0);
+  await page.getByLabel("Suchen …").fill("esun");
+  await shelf.getByRole("link", { name: /^eSUN/i }).first().click();
+  await expect(maker.locator("option:checked")).toHaveText(/^eSUN/i);
+  await expect(type).toBeVisible();
+  await click("Filamente");
+  await expect(shelf).toContainText("Filamente aus dem Katalog");
+  await page.getByLabel("Suchen …").fill("esun petg");
+  await expect(
+    shelf.getByRole("list", { name: "Treffer im Katalog" }),
+  ).toBeVisible();
+  await click("Marken");
   await click("Marke anlegen");
   await page.getByLabel("Name").fill("TestBrand");
   await save();

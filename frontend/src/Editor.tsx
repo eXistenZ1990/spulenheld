@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   api,
@@ -56,6 +56,8 @@ export function Editor({
 }) {
   const nav = useNavigate(),
     client = useQueryClient();
+  // The brand list links here with a manufacturer of the catalog.
+  const [params] = useSearchParams();
   const edit = row && !copy;
   const [v, set] = useState<Row>({
     initial: 1000,
@@ -311,6 +313,7 @@ export function Editor({
           onPick={pick}
           onPending={setPicking}
           productId={Number(v.product_id) || null}
+          initialMaker={params.get("maker") ?? ""}
         />
       )}
       <form

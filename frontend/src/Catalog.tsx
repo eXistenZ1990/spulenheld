@@ -27,6 +27,8 @@ export type CatalogPick = {
   tare: number;
   price: number | null;
 };
+/** Search and material of a list the catalog is shown along with. */
+export type CatalogFilter = { q: string; material: string };
 type CatalogInfo = {
   enabled: boolean;
   count: number;
@@ -42,8 +44,10 @@ type CatalogSource = {
   message?: string;
 };
 
-const MIN_QUERY = 2;
+export const MIN_QUERY = 2;
 const LIMIT = 40;
+// The longest search the server accepts.
+const MAX_QUERY = 100;
 // A product line lists every color, size and refill; the server allows 500.
 const COLOR_LIMIT = 500;
 const DEBOUNCE_MS = 250;
@@ -60,10 +64,15 @@ const KNOWN_SOURCES: Record<string, [string, string]> = {
 // The message a feed that shrank sharply fails with; a forced sync accepts it.
 const SHRANK = "feed shrank";
 
-export function catalogPath(q: string, manufacturer: string): string {
+export function catalogPath(
+  q: string,
+  manufacturer: string,
+  material = "",
+): string {
   const params = new URLSearchParams({ limit: String(LIMIT) });
-  if (q.trim()) params.set("q", englishColors(q));
+  if (q.trim()) params.set("q", englishColors(q).slice(0, MAX_QUERY));
   if (manufacturer) params.set("manufacturer", manufacturer);
+  if (material) params.set("material", material);
   return "catalog?" + params.toString();
 }
 
@@ -307,25 +316,8 @@ function Status({
   );
 }
 
-export function CatalogPicker({
-  onPick,
-  onPending,
-  productId,
-}: {
-  onPick: (pick: CatalogPick) => void;
-  onPending?: (pending: boolean) => void;
-  productId?: number | null;
-}) {
-  const client = useQueryClient();
-  const [q, setQ] = useState("");
-  const [maker, setMaker] = useState("");
-  const [line, setLine] = useState("");
-  const [picked, setPicked] = useState<{
-    entry: CatalogEntry;
-    product: number;
-  } | null>(null);
-  const query = useDebounced(q, DEBOUNCE_MS).trim();
-  const info = useQuery<CatalogInfo>({
+export function useCatalogInfo() {
+  return useQuery<CatalogInfo>({
     queryKey: ["catalog-info"],
     queryFn: ({ signal }) => api("catalog/info", "GET", undefined, signal),
     refetchInterval: (state) =>
@@ -333,12 +325,67 @@ export function CatalogPicker({
         ? EMPTY_POLL_MS
         : false,
   });
+}
+
+/** Whether the catalog is turned on and has completed its first download. */
+export function catalogReady(info: CatalogInfo | undefined): boolean {
+  return !!info?.enabled && info.count > 0;
+}
+
+type BrowserProps = {
+  onPick: (pick: CatalogPick) => void;
+  onPending?: (pending: boolean) => void;
+  productId?: number | null;
+  initialMaker?: string;
+  /** Replaces the own search field with the search of the list above. */
+  filter?: CatalogFilter;
+};
+
+/** The catalog panel of the form for a new spool. */
+export function CatalogPicker(props: Omit<BrowserProps, "filter">) {
+  const info = useCatalogInfo();
+  if (info.data && !info.data.enabled) return null;
+  return (
+    <section className="panel catalog" aria-labelledby="catalog-title">
+      <div className="catalog-head">
+        <h2 id="catalog-title">{t("catalogTitle")}</h2>
+        <Link to="/products/new">{t("catalogManual")}</Link>
+      </div>
+      <CatalogBrowser {...props} />
+    </section>
+  );
+}
+
+export function CatalogBrowser({
+  onPick,
+  onPending,
+  productId,
+  initialMaker = "",
+  filter,
+}: BrowserProps) {
+  const client = useQueryClient();
+  const [typed, setTyped] = useState("");
+  const [selected, setSelected] = useState(initialMaker);
+  const [line, setLine] = useState("");
+  const [picked, setPicked] = useState<{
+    entry: CatalogEntry;
+    product: number;
+  } | null>(null);
+  const query = useDebounced(filter ? filter.q : typed, DEBOUNCE_MS).trim();
+  const info = useCatalogInfo();
   const session = useQuery<{ user?: { role?: string } }>({
     queryKey: ["session"],
     queryFn: () => api("session"),
   });
-  const ready = !!info.data?.enabled && info.data.count > 0;
+  const ready = catalogReady(info.data);
   const searching = ready && query.length >= MIN_QUERY;
+  // A link or a refresh may name a manufacturer the catalog does not list.
+  const listed = info.data?.manufacturers.some((m) => m.name === selected);
+  const maker = listed ? selected : "";
+  // A search from outside covers all manufacturers, so the choices step aside.
+  const scope = filter ? "" : maker;
+  const material = filter?.material ?? "";
+  const choosing = ready && !(filter && searching);
   // Keys start with "catalog" so a sync or a failed pick refreshes them all.
   const lines = useQuery<CatalogLine[]>({
     queryKey: ["catalog", "lines", maker],
@@ -346,13 +393,14 @@ export function CatalogPicker({
     enabled: ready && !!maker,
   });
   // A refresh may drop the chosen type; then the user chooses again.
-  const offered = lines.data?.some((l) => lineKey(l) === line) ?? false;
+  const types = lines.data?.filter((l) => !material || l.material === material);
+  const offered = types?.some((l) => lineKey(l) === line) ?? false;
   const chosen = offered ? parseLineKey(line) : null;
   const browsing = ready && !!maker && !!chosen && !searching;
   const results = useQuery<CatalogEntry[]>({
-    queryKey: ["catalog", "search", query, maker],
+    queryKey: ["catalog", "search", query, scope, material],
     queryFn: ({ signal }) =>
-      api(catalogPath(query, maker), "GET", undefined, signal),
+      api(catalogPath(query, scope, material), "GET", undefined, signal),
     enabled: searching,
   });
   const shades = useQuery<CatalogEntry[]>({
@@ -379,16 +427,11 @@ export function CatalogPicker({
     onError: () => client.invalidateQueries({ queryKey: ["catalog"] }),
     onSettled: () => onPending?.(false),
   });
-  if (info.data && !info.data.enabled) return null;
   const empty = info.data?.count === 0;
   // Only confirm while the form still holds the picked filament.
   const confirmed = picked && picked.product === productId ? picked : null;
   return (
-    <section className="panel catalog" aria-labelledby="catalog-title">
-      <div className="catalog-head">
-        <h2 id="catalog-title">{t("catalogTitle")}</h2>
-        <Link to="/products/new">{t("catalogManual")}</Link>
-      </div>
+    <>
       {info.error && (
         <p role="alert">
           {t("failed")}{" "}
@@ -399,20 +442,22 @@ export function CatalogPicker({
       )}
       {info.isPending && <p>{t("loading")}</p>}
       {empty && <p>{t("catalogEmpty")}</p>}
-      {ready && (
+      {choosing && (
         <>
-          <p className="catalog-steps">{t("catalogSteps")}</p>
+          {!filter && <p className="catalog-steps">{t("catalogSteps")}</p>}
           <div className="pair">
             <label>
               {t("catalogMaker")}
               <select
                 value={maker}
                 onChange={(e) => {
-                  setMaker(e.target.value);
+                  setSelected(e.target.value);
                   setLine("");
                 }}
               >
-                <option value="">{t("catalogAllMakers")}</option>
+                <option value="">
+                  {t(filter ? "catalogChooseMaker" : "catalogAllMakers")}
+                </option>
                 {info.data?.manufacturers.map((m) => (
                   <option key={m.name} value={m.name}>
                     {m.name} ({m.count})
@@ -429,13 +474,13 @@ export function CatalogPicker({
                   onChange={(e) => {
                     setLine(e.target.value);
                     // Show the colors even if a search was typed before.
-                    setQ("");
+                    setTyped("");
                   }}
                 >
                   <option value="">
                     {lines.isPending ? t("loading") : t("catalogChooseLine")}
                   </option>
-                  {byMaterial(lines.data ?? []).map(([material, items]) => (
+                  {byMaterial(types ?? []).map(([material, items]) => (
                     <optgroup key={material} label={material}>
                       {items.map((l) => (
                         <option key={lineKey(l)} value={lineKey(l)}>
@@ -449,16 +494,19 @@ export function CatalogPicker({
             )}
           </div>
           {lines.error && <p role="alert">{t("failed")}</p>}
-          <label>
-            {t("catalogSearch")}
-            <input
-              type="search"
-              value={q}
-              maxLength={100}
-              placeholder={t("catalogHint")}
-              onChange={(e) => setQ(e.target.value)}
-            />
-          </label>
+          {types?.length === 0 && <p>{t("none")}</p>}
+          {!filter && (
+            <label>
+              {t("catalogSearch")}
+              <input
+                type="search"
+                value={typed}
+                maxLength={MAX_QUERY}
+                placeholder={t("catalogHint")}
+                onChange={(e) => setTyped(e.target.value)}
+              />
+            </label>
+          )}
         </>
       )}
       <Status
@@ -495,6 +543,6 @@ export function CatalogPicker({
       {info.data && (
         <Credit info={info.data} admin={session.data?.user?.role === "admin"} />
       )}
-    </section>
+    </>
   );
 }

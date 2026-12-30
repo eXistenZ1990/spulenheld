@@ -603,7 +603,8 @@ main a:hover .summary {
   overscroll-behavior: contain;
 }
 .catalog-results button,
-.catalog-colors button {
+.catalog-colors button,
+.catalog-makers a {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -621,7 +622,9 @@ main a:hover .summary {
 .catalog-results button:hover,
 .catalog-results button:focus-visible,
 .catalog-colors button:hover,
-.catalog-colors button:focus-visible {
+.catalog-colors button:focus-visible,
+.catalog-makers a:hover,
+.catalog-makers a:focus-visible {
   background: var(--soft);
   border-color: var(--accent);
 }
@@ -640,8 +643,27 @@ main a:hover .summary {
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   max-height: 420px;
 }
-.catalog-colors button {
+.catalog-colors button,
+.catalog-makers a {
   height: 100%;
+}
+.catalog-shelf {
+  margin-top: 24px;
+  padding: 18px clamp(18px, 3vw, 28px);
+}
+.catalog-shelf > summary {
+  padding-bottom: 0;
+  font-size: 1rem;
+}
+.catalog-shelf > summary small {
+  color: var(--muted);
+  font-weight: 400;
+}
+.catalog-shelf-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-top: 14px;
 }
 .catalog-steps {
   color: var(--muted);

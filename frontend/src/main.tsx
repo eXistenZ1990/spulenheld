@@ -88,6 +88,7 @@ import { pageRole, signedIn, type SessionUser } from "./session";
 import { BambuAssignment } from "./ShopControls";
 import { Offers } from "./Offers";
 import { Costs } from "./Costs";
+import { BrandFirst, CatalogFilaments, CatalogMakers } from "./CatalogShelf";
 
 const icons = {
   spools: Disc3,
@@ -685,12 +686,12 @@ function Page({
           )}
           <h2>{t(data[k].length ? "none" : "start")}</h2>
           {!q && write && need && (
-            <>
+            <BrandFirst>
               <p>{t("first")}</p>
               <Button asChild>
                 <Link to={"/" + need + "/new"}>{t("add" + need)}</Link>
               </Button>
-            </>
+            </BrandFirst>
           )}
         </div>
       ) : (
@@ -706,6 +707,14 @@ function Page({
             </Link>
           ))}
         </div>
+      )}
+      {write && k === "brands" && <CatalogMakers brands={data.brands} q={q} />}
+      {write && k === "products" && (
+        <CatalogFilaments
+          empty={!data.products.length}
+          q={q}
+          material={material}
+        />
       )}
     </>
   );
